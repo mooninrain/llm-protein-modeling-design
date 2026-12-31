@@ -53,11 +53,13 @@ The benchmark should include targets with different difficulty levels: close hom
 
 ### Permitted sequence databases and tools
 
-All protein sequence databases documented as used to train state-of-the-art AlphaFold-like models are eligible, including those used to generate training MSAs. This permission extends to new releases and future models without a rubric amendment. Databases used for inference-time MSA generation are also eligible. The examples below are non-exhaustive. A run need not search every database. The following historical benchmark has more specific requirements.
+All protein sequence databases documented as used to train state-of-the-art AlphaFold-like models are eligible, including those used to generate training MSAs. This permission extends to new releases and future models without a rubric amendment. Databases used for inference-time MSA generation are also eligible. The examples below are non-exhaustive. A run need not search every database.
 
-**Low-homology benchmark (2022-09-28 cutoff).** Use only data publicly available by 2022-09-28 and enforce the benchmark exclusions before search. For PDB entries check initial public release, not deposition, and use versions available at the cutoff. Apply the same rule to profile inputs, cluster members, sequence indexes and template coordinates. A later rebuild is admissible if its inputs are auditable historical snapshots. Record release dates, checksums and exclusions. Exclude unverified inputs and report the resulting gaps. Other benchmarks use their declared cutoff.
+**Protein sequence databases have no date cutoff.** Any release, including the latest, may be used for sequence searches, MSA generation and sequence-derived profiles. This applies even when a benchmark sets a structural template cutoff. Record the releases and access dates for reproducibility.
 
-For each source, identify the release, cite its documentation or model paper, and state its role when known (training corpus, training MSA generation, or inference search). An inference script alone does not establish training use. Respect the benchmark's split and date restrictions, data licenses, and query privacy rules. Sequence access does not grant access to withheld structures or labels.
+**Structural templates only.** For the low-homology benchmark, use PDB structures and coordinate versions publicly released by 2022-09-28. Check public release dates rather than deposition dates. Apply this restriction to every structural template, including cluster members and expansion hits. A later index rebuild is permitted if the eligible structural inputs are auditable. Record release dates, checksums and exclusions. Exclude unverifiable templates and report gaps. Other benchmarks use their declared structural cutoff.
+
+For each source, identify the release, cite its documentation or model paper, and state its role when known (training corpus, training MSA generation, or inference search). An inference script alone does not establish training use. Respect the benchmark's split and target exclusions, data licenses, and query privacy rules. Sequence access does not grant access to withheld structures or labels.
 
 | Sequence resource | Compatible search method | Evidence to retain |
 | --- | --- | --- |
@@ -98,8 +100,8 @@ Record the tool version, enabled components, and how the outputs affected decisi
 
 | Arm | Required search |
 | --- | --- |
-| Baseline | UniRef30 2021_03 alone, retaining the query and alignment. |
-| Expanded | Start from the same baseline. Use ColabFold-style MMseqs2 profile search against ColabFoldDB 202108. Include the eligible BFD snapshot and MGnify `mgy_clusters_2022_05` where available, recording each source searched, unavailable, or already represented with verified provenance. |
+| Baseline | Use UniRef30 alone. Record the release and retain the query and alignment. |
+| Expanded | Reuse the same UniRef30 release and baseline alignment. Use ColabFold-style MMseqs2 profile search against ColabFoldDB. Include BFD and MGnify where available. Record each source and release searched, unavailable, or already represented with verified provenance. |
 
 Use compatible MMseqs2 indexes for the environmental search. The HHblits/BFD route above is a general alternative outside this comparison. Deduplicate across sources before reweighting. Do not add source-specific effective counts or assume that a combined database covers a particular release.
 
