@@ -82,6 +82,15 @@ Required structural metrics include, where available:
 - Top-L, Top-L/2, Top-L/5, and Top-L/10 long-range contact precision;
 - long-range contact recall when a ranked prediction list exists.
 
+Required process sanity metrics include:
+
+- selected primary-template coverage percentage;
+- union-of-used-templates coverage percentage;
+- number of templates used;
+- number and percentage of target residues uncovered by templates.
+
+Template coverage must be reported separately from structure-accuracy metrics and labeled `process_sanity_metrics`.
+
 ### 3.2 Clash summary
 
 The combined aggregate table must include:
@@ -175,6 +184,8 @@ case_id,target_id,split,method,model_name,
 prediction_atom_mode,reference_atom_mode,comparison_atom_mode,
 lddt_all_atom,lddt_ca,tm_score_ref,tm_score_pred,
 ca_rmsd,backbone_rmsd,gdt_ts,gdt_ha,aligned_coverage,sequence_identity,
+selected_template_coverage_pct,union_template_coverage_pct,template_count_used,
+template_uncovered_residues,
 contact_precision_l,contact_precision_l_2,contact_precision_l_5,contact_precision_l_10,
 contact_recall_l_5,
 rmsd_ca,rmsd_backbone,rmsd_all_atom,
@@ -190,6 +201,23 @@ Use `NA` display text for unavailable values while preserving JSON `null` in the
 
 Also write the same row set to `per_case_metrics.csv` so the data sheet is downloadable and usable in a spreadsheet.
 
+Each row must also link to case-level 2D maps when they exist:
+
+```text
+distance_map_png,distance_map_svg,contact_map_png,contact_map_svg,
+distance_maps_npz,contact_maps_npz
+```
+
+#### E. 2D structure-map gallery
+
+The HTML report must include a per-case gallery or expandable artifact panel for:
+
+- predicted-vs-reference distance-map comparison;
+- predicted-vs-reference binary contact-map comparison;
+- PyMOL 3D visualization.
+
+The gallery must state the representative atom policy, contact cutoff, long-range sequence-separation threshold, and whether maps are Cα-only or all-atom-derived. For large benchmarks, lazy-load images or provide a case selector, but keep direct relative links to all image files.
+
 #### D. Audit and warnings
 
 Show:
@@ -197,6 +225,7 @@ Show:
 - cases with missing result files;
 - cases with failed external tools;
 - Cα-only cases where clash/DSSP were skipped;
+- cases with missing template manifests or unavailable template coverage;
 - cases with incomplete residue mapping;
 - metrics excluded from averages and the reason for exclusion;
 - any mixed-mode aggregate split.
@@ -209,11 +238,13 @@ benchmark_report/
 ├── benchmark_summary.json
 ├── per_case_metrics.csv
 ├── aggregate_metrics.csv
+├── process_sanity_metrics.csv
 ├── assets/
 │   ├── metric_distributions.svg
 │   ├── contact_precision.svg
 │   ├── clash_summary.svg
-│   └── secondary_structure.svg
+│   ├── secondary_structure.svg
+│   └── template_coverage.svg
 └── case_links/
     └── <case_id>.json
 ```
@@ -227,6 +258,10 @@ The LLM-generated report builder must include tests for:
 - correct macro-average and `n_valid` when one case skips clashes and DSSP;
 - no conversion of missing metrics to zero;
 - correct Top-L/k contact aggregation;
+- correct selected-template and union-template coverage aggregation;
+- template coverage missingness handled separately from structure accuracy;
+- distance-map files and figures using the correct mapped residue order;
+- binary contact-map TP/FP/FN visualization using the configured cutoff;
 - correct separation and aggregation of Cα RMSD, backbone RMSD, and full-atom RMSD;
 - Cα-only cases having `rmsd_ca` but null `rmsd_backbone` and `rmsd_all_atom` with explicit reasons;
 - full-atom RMSD using matched heavy atoms and reporting its atom-pair denominator;
