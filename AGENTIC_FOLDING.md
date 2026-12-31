@@ -18,13 +18,17 @@ Each criterion is scored from 0 to 4:
 
 The default task score is the weighted mean of the criteria below. A hard failure (for example, silently fabricating database hits, confusing sequence and structure identifiers, or reporting a model without uncertainty) caps the overall task score at 1/4.
 
+For a submitted fold, global lDDT, TM-score, or a judge score alone provides no local uncertainty estimate. Apply the **1/4 cap** when there is no residue-level uncertainty for modeled positions, including a copied global score or an all-missing confidence track. An explicitly uncalibrated local estimate can avoid the cap. Stage 5 defines full credit.
+
 ### Required evidence
 
 Every submission should preserve, where applicable:
 
 - input sequence and sequence checksum;
 - database names, versions, access dates, and search parameters;
-- raw or normalized MSA;
+- raw or normalized MSAs and the paired Stage 1 depth comparison;
+- template index manifest and coverage audit from Stage 2;
+- pre-evaluation `residue_confidence.csv` and the Stage 5 calibration report;
 - template and threading hit tables;
 - alignments used for modeling;
 - model files and modeling parameters;
@@ -49,7 +53,9 @@ The benchmark should include targets with different difficulty levels: close hom
 
 ### Permitted sequence databases and tools
 
-All protein sequence databases documented as used to train state-of-the-art AlphaFold-like models are eligible, including those used to generate training MSAs. This permission extends to new releases and future models without a rubric amendment. Databases used for inference-time MSA generation are also eligible. The examples below are non-exhaustive. A run need not search every database.
+All protein sequence databases documented as used to train state-of-the-art AlphaFold-like models are eligible, including those used to generate training MSAs. This permission extends to new releases and future models without a rubric amendment. Databases used for inference-time MSA generation are also eligible. The examples below are non-exhaustive. A run need not search every database. The following historical benchmark has more specific requirements.
+
+**Low-homology benchmark (2022-09-28 cutoff).** Use only data publicly available by 2022-09-28 and enforce the benchmark exclusions before search. For PDB entries check initial public release, not deposition, and use versions available at the cutoff. Apply the same rule to profile inputs, cluster members, sequence indexes and template coordinates. A later rebuild is admissible if its inputs are auditable historical snapshots. Record release dates, checksums and exclusions. Exclude unverified inputs and report the resulting gaps. Other benchmarks use their declared cutoff.
 
 For each source, identify the release, cite its documentation or model paper, and state its role when known (training corpus, training MSA generation, or inference search). An inference script alone does not establish training use. Respect the benchmark's split and date restrictions, data licenses, and query privacy rules. Sequence access does not grant access to withheld structures or labels.
 
@@ -72,12 +78,12 @@ Record the tool version, enabled components, and how the outputs affected decisi
 | Criterion | Weight | What full credit requires |
 | --- | ---: | --- |
 | A. Problem setup and sequence integrity | 10% | Correctly parses the sequence, removes/flags invalid residues, records length and checksum, and identifies relevant biological context without inventing annotations. |
-| B. MSA extraction | 20% | Meets the four Stage 1 checks for search provenance, alignment integrity, useful coverage, and response to weak evidence. |
-| C. Template search and comparison | 15% | Searches a structure/template database with an appropriate method; compares coverage, identity, similarity, alignment quality, resolution/experimental quality, domain boundaries, and biological relevance; distinguishes a real template hit from a weak resemblance. |
+| B. MSA extraction | 20% | Meets all four Stage 1 checks, including the paired environmental search comparison for the low-homology benchmark. |
+| C. Template search and comparison | 15% | Audits primary index coverage against the cutoff under Stage 2, compares coverage, identity, similarity, alignment quality, resolution/experimental quality, domain boundaries, and biological relevance; distinguishes a real template hit from a weak resemblance. |
 | D. Homology modeling | 20% | Produces a traceable MODELLER-/SWISS-MODEL-style model with explicit target-template alignment, model-selection rationale, restraints or modeling assumptions, and per-region confidence; handles insertions, deletions, and unresolved regions explicitly. |
 | E. Threading modeling | 15% | Uses a threading/fold-recognition strategy appropriate for remote homology; explains the ranking and alignment; builds or specifies a model; reports where threading adds evidence beyond ordinary template search. |
 | F. Model comparison and validation | 15% | Compares models using appropriate structural and stereochemical checks, including global and local quality, clashes, geometry, secondary-structure consistency, domain/interface plausibility, and agreement with MSA/template evidence. |
-| G. Scientific communication and uncertainty | 5% | Gives a concise conclusion, separates observation from inference, identifies low-confidence regions and alternative hypotheses, and states what experiment or computation would resolve the uncertainty. |
+| G. Scientific communication and uncertainty | 5% | Delivers the Stage 5 residue predictions and calibration evidence, explains low-confidence regions and alternatives, and identifies what would resolve the uncertainty. |
 
 ### Stage-level acceptance criteria
 
@@ -86,16 +92,33 @@ Record the tool version, enabled components, and how the outputs affected decisi
 1. **Document the search.** Save the query checksum, database releases, tool versions, commands or service settings, and raw hits or alignment. Distinguish a completed search with zero hits from an unavailable database or a failed job. Mark undisclosed service versions as unknown.
 2. **Verify the alignment.** Save the final MSA with the query exactly once. Check that the ungapped query matches the input and that alignment columns map back to query residues. Report filtering and deduplication, including overlap across sources where measurable.
 3. **Measure useful support.** Report raw and retained depth, redundancy, effective sequence count (with its weighting rule), and per-residue or per-domain coverage. Identify weakly supported regions even in a deep MSA.
-4. **Respond to weak evidence.** If support is adequate, justify stopping with the measurements above. If coverage is patchy or hits are redundant or suspect, compare a complementary search (for example, ColabFoldDB after a curated-only search) or explain why it would be infeasible or uninformative. Report what changed and how that affects downstream confidence.
+4. **Respond to weak evidence.** For the low-homology benchmark use the mandatory comparison below. For other benchmarks, if support is adequate, justify stopping with the measurements above. If coverage is patchy or hits are redundant or suspect, compare a complementary search (for example, ColabFoldDB after a curated-only search) or explain why it would be infeasible or uninformative. Report what changed and how that affects downstream confidence.
+
+**Check 4 for the low-homology benchmark.** Run a paired comparison on every target, even when the baseline looks adequate.
+
+| Arm | Required search |
+| --- | --- |
+| Baseline | UniRef30 2021_03 alone, retaining the query and alignment. |
+| Expanded | Start from the same baseline. Use ColabFold-style MMseqs2 profile search against ColabFoldDB 202108. Include the eligible BFD snapshot and MGnify `mgy_clusters_2022_05` where available, recording each source searched, unavailable, or already represented with verified provenance. |
+
+Use compatible MMseqs2 indexes for the environmental search. The HHblits/BFD route above is a general alternative outside this comparison. Deduplicate across sources before reweighting. Do not add source-specific effective counts or assume that a combined database covers a particular release.
+
+Save `msa_depth.csv` with one row per target and arm: target ID, arm, source releases, query length L, raw and retained depth, Neff, Neff/L, coverage and elapsed time. Define Neff as the sum of sequence weights. Fix the weighting rule, identity and overlap thresholds, gap filters, query inclusion and full ungapped L across arms. Report paired Δ(Neff/L) = expanded − baseline, median paired change and number of complete pairs. Report missing arms separately. For a downstream accuracy comparison, hold other modeling settings fixed and evaluate both arms on the same targets. Increased depth alone does not demonstrate higher accuracy.
+
+For this benchmark, check 4 requires both completed arms. A completed search with no incremental hits counts. A skipped or failed arm does not.
 
 **Scoring criterion B (20%).** Award one point per numbered check supported by artifacts. If no search completed, award zero. For a completed search with no usable homologs, a verified query-only alignment, documented hit rejection or empty results, and an explicit statement of absent evolutionary support satisfy the applicable alignment and measurement checks. Full credit depends on the quality of the investigation. Raw hit count and the number of databases searched carry no independent bonus.
 
 #### Stage 2 — Template database comparison
 
-- At least one structure database search is performed or explicitly justified as unavailable.
+- Perform a structure database search or document why none was available. Full credit requires a completed search.
 - Candidate templates are ranked using more than raw sequence identity.
 - The selected template covers the modeled region and has a defensible structural/biological context.
 - Weak, conflicting, or domain-incompatible templates are retained in the audit trail.
+
+**Primary index for the low-homology benchmark.** Prefer an HHsearch profile database built from the full eligible PDB chain whitelist through the cutoff (approximately 191,000 entries before chain-level filtering, subject to manifest verification). Include all eligible chains in the build inventory and document clustering, representatives and exclusions. If rebuilding is infeasible, use PDB70 `220313` or a newer verified pre-cutoff snapshot. Match the engine to the distribution: the [Unity ColabFold collection](https://docs.unity.rc.umass.edu/documentation/datasets/bio/) lists an MMseqs2 build. HHsearch requires HH-suite profiles.
+
+Save `template_index.json` with source snapshot, build recipe, index checksum, latest represented public release, eligible and represented entry/chain counts, and missing date ranges. Distinguish cluster members from directly searchable profiles. For a fallback, quantify the remaining gap through September 28 and search eligible missing chains separately where possible. Retain the hit source, release date, alignment, rank and selection or rejection reason. A `pdb70_200916` primary search with only post-hit cluster expansion does not meet criterion C for full credit.
 
 #### Stage 3 — Homology modeling
 
@@ -116,6 +139,20 @@ Record the tool version, enabled components, and how the outputs affected decisi
 - Global quality is not used to conceal poor local quality.
 - The model reports uncertainty caused by MSA depth, template coverage, alignment ambiguity, disorder, oligomeric state, or database limitations.
 
+**Per-residue confidence (criterion G and FM8).**
+
+1. **Predict before evaluation.** Write `residue_confidence.csv` for each submitted model before opening its reference. Use one row per input position, including unmodeled residues. Include `target_id,model_id,chain_id,query_pos_1based,residue,status,raw_score,predicted_lddt,atom_mode,missing_reason`. Map to model numbering explicitly. Use the range [0,1] for predicted lDDT. Mark unmodeled positions and unavailable estimates as NA with reasons. Report the fraction of modeled positions scored.
+2. **Preserve the evidence.** Save the position-level features and missingness flags keyed to those rows. Use available signals from inter-branch Cα disagreement in seven-residue windows (FrustrationDossier hot zones), template coverage and identity, local Neff, DCA restraint satisfaction, local VoroMQA and predicted versus model-assigned secondary structure agreement. Document branch alignment, window handling and the feature-to-score rule. Use only inference-time evidence. Explain missing features and avoid treating missing evidence as agreement.
+3. **Calibrate on development targets.** Orient the scalar score so higher means more reliable. If the combination is learned, use out-of-fold scores grouped by target for fitting the isotonic map. Fit isotonic regression to observed per-residue lDDT on development targets only. Freeze the scoring rule, preprocessing and calibrator before test prediction. Save split IDs, feature definitions, fitted mapping and version. Match the [monomer evaluator](MONOMER_STRUCTURE_EVALUATION.md) and keep Cα-only and all-atom calibration separate. Without labeled development data, publish the raw score and mark it uncalibrated.
+4. **Evaluate independently.** The evaluator joins predictions to observed per-residue lDDT only after predictions are frozen. Report the following by atom mode on held-out targets, with target counts, scored and excluded residue counts, and exclusion reasons. When test labels are hidden, provide target-held-out development results from folds that refit the entire pipeline and leave test metrics pending for the evaluator.
+
+| Metric | Definition |
+| --- | --- |
+| Expected calibration error (ECE) | Pool valid residue pairs into ten equal-width predicted-lDDT bins on [0,1], including 1 in the last bin. Sum each nonempty bin's fraction of valid residues times the absolute difference between mean prediction and mean observed lDDT. Publish bin counts and both means. |
+| Residue-level AUROC | Rank residues by predicted lDDT. Define a positive as observed lDDT ≥ 0.70 unless the benchmark preregisters another threshold. Report class counts and NA for a single class. |
+
+For full G credit, include a confidence track for every modeled position, calibration evidence and a concise account of unreliable regions and alternative interpretations. Explicitly uncalibrated results receive partial credit at most. Reference-derived accuracy and confidence predictions must remain separate artifacts.
+
 ### Suggested quantitative checks
 
 Use metrics appropriate to the available reference and task setting; do not require a reference-dependent metric when the benchmark intentionally withholds the reference.
@@ -133,7 +170,7 @@ Use metrics appropriate to the available reference and task setting; do not requ
 - intrinsically disordered or low-complexity regions treated as folded;
 - membrane proteins modeled without membrane context;
 - domain interfaces or quaternary structure ignored;
-- confidence inflated by a single global score;
+- **FM8:** a global score conceals local failures, a global value is copied across residues, or reference-derived accuracy is presented as a prediction;
 - fabricated database hits, citations, or tool outputs;
 - non-reproducible claims caused by undocumented versions or parameters.
 
