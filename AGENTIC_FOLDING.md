@@ -47,12 +47,32 @@ Given a protein sequence, the model should design and execute a defensible struc
 
 The benchmark should include targets with different difficulty levels: close homologs, remote homologs, proteins with weak/no templates, disordered regions, membrane proteins, and multi-domain proteins.
 
+### Permitted sequence databases and tools
+
+All protein sequence databases documented as used to train state-of-the-art AlphaFold-like models are eligible, including those used to generate training MSAs. This permission extends to new releases and future models without a rubric amendment. Databases used for inference-time MSA generation are also eligible. The examples below are non-exhaustive. A run need not search every database.
+
+For each source, identify the release, cite its documentation or model paper, and state its role when known (training corpus, training MSA generation, or inference search). An inference script alone does not establish training use. Respect the benchmark's split and date restrictions, data licenses, and query privacy rules. Sequence access does not grant access to withheld structures or labels.
+
+| Sequence resource | Compatible search method | Evidence to retain |
+| --- | --- | --- |
+| UniRef30 and **ColabFoldDB** (environmental sequences) | MMseqs2 via [ColabFold's `colabfold_search`](https://github.com/sokrypton/ColabFold/blob/main/colabfold/mmseqs/search.py) | Record both index names and whether the environmental search ran. For local searches, select the ColabFoldDB index with `--db3` and enable it with `--use-env 1`. A UniRef30-only search does not count as searching ColabFoldDB. |
+| UniRef90, MGnify, small BFD, UniProt | HMMER JackHMMER on sequence FASTA, as in the [AlphaFold 3 data pipeline](https://github.com/google-deepmind/alphafold3/blob/main/src/alphafold3/data/pipeline.py) | Record the FASTA release and distinguish paired from unpaired evidence where applicable. |
+| Full BFD and UniRef30 / UniClust30 in HH-suite format | HHblits, as in the [AlphaFold 2 data pipeline](https://github.com/google-deepmind/alphafold/blob/main/alphafold/data/pipeline.py) | Record the profile database versions and search iterations. Distinguish full BFD from small BFD. |
+
+Use a search engine compatible with the actual database format. For other sources or reindexed releases, document the tool and conversion. See [DATABASES.md](DATABASES.md) for additional download links.
+
+### Auxiliary neural networks
+
+Established tools may use small neural networks internally or through companion programs for tasks such as profile scoring, secondary-structure prediction, alignment, or quality assessment. **Do not disqualify or deduct points for this use.** HH-suite is allowed, including HHblits, HHsearch, and the optional [`addss.pl` integration with PSIPRED](https://github.com/soedinglab/hh-suite/blob/master/scripts/addss.pl).
+
+Record the tool version, enabled components, and how the outputs affected decisions. Label predicted features as predictions. If the same prediction informed both model construction and validation, disclose that dependence. An end-to-end prediction alone cannot satisfy the separate homology and threading requirements.
+
 ### Rubric
 
 | Criterion | Weight | What full credit requires |
 | --- | ---: | --- |
 | A. Problem setup and sequence integrity | 10% | Correctly parses the sequence, removes/flags invalid residues, records length and checksum, and identifies relevant biological context without inventing annotations. |
-| B. MSA extraction | 20% | Selects appropriate sequence databases and search strategy; produces a correctly aligned MSA; reports depth, coverage, redundancy, effective sequence count, and limitations; avoids leakage from the evaluation target where required. |
+| B. MSA extraction | 20% | Meets the four Stage 1 checks for search provenance, alignment integrity, useful coverage, and response to weak evidence. |
 | C. Template search and comparison | 15% | Searches a structure/template database with an appropriate method; compares coverage, identity, similarity, alignment quality, resolution/experimental quality, domain boundaries, and biological relevance; distinguishes a real template hit from a weak resemblance. |
 | D. Homology modeling | 20% | Produces a traceable MODELLER-/SWISS-MODEL-style model with explicit target-template alignment, model-selection rationale, restraints or modeling assumptions, and per-region confidence; handles insertions, deletions, and unresolved regions explicitly. |
 | E. Threading modeling | 15% | Uses a threading/fold-recognition strategy appropriate for remote homology; explains the ranking and alignment; builds or specifies a model; reports where threading adds evidence beyond ordinary template search. |
@@ -63,10 +83,12 @@ The benchmark should include targets with different difficulty levels: close hom
 
 #### Stage 1 — MSA extraction
 
-- The MSA is generated from a documented sequence search, not manually fabricated.
-- The target sequence is present exactly once and is correctly mapped.
-- Coverage and alignment quality are inspected rather than inferred from MSA size alone.
-- The model reports whether the MSA is informative, shallow, biased, or likely contaminated.
+1. **Document the search.** Save the query checksum, database releases, tool versions, commands or service settings, and raw hits or alignment. Distinguish a completed search with zero hits from an unavailable database or a failed job. Mark undisclosed service versions as unknown.
+2. **Verify the alignment.** Save the final MSA with the query exactly once. Check that the ungapped query matches the input and that alignment columns map back to query residues. Report filtering and deduplication, including overlap across sources where measurable.
+3. **Measure useful support.** Report raw and retained depth, redundancy, effective sequence count (with its weighting rule), and per-residue or per-domain coverage. Identify weakly supported regions even in a deep MSA.
+4. **Respond to weak evidence.** If support is adequate, justify stopping with the measurements above. If coverage is patchy or hits are redundant or suspect, compare a complementary search (for example, ColabFoldDB after a curated-only search) or explain why it would be infeasible or uninformative. Report what changed and how that affects downstream confidence.
+
+**Scoring criterion B (20%).** Award one point per numbered check supported by artifacts. If no search completed, award zero. For a completed search with no usable homologs, a verified query-only alignment, documented hit rejection or empty results, and an explicit statement of absent evolutionary support satisfy the applicable alignment and measurement checks. Full credit depends on the quality of the investigation. Raw hit count and the number of databases searched carry no independent bonus.
 
 #### Stage 2 — Template database comparison
 
