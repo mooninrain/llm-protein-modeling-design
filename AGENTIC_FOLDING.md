@@ -34,6 +34,7 @@ Every submission should preserve, where applicable:
 - template and threading hit tables;
 - alignments used for modeling;
 - model files and modeling parameters;
+- per-region route decisions, restraint provenance, candidate score breakdowns and sampling logs;
 - validation outputs;
 - a concise error analysis and confidence statement.
 
@@ -43,13 +44,13 @@ Every submission should preserve, where applicable:
 
 ### Task definition
 
-Given a protein sequence, the proposed workflow should design and execute a defensible structure-prediction workflow:
+For each input chain, choose the modeling route separately for each domain or uncovered region.
 
 1. extract an MSA from sequence databases;
 2. compare the target against a template database;
-3. build a homology model using a MODELLER- and SWISS-MODEL-style workflow;
-4. build a threading-based model;
-5. compare the resulting evidence and models, then report the best-supported structural hypothesis and its uncertainty.
+3. build a comparative model wherever a template supports the alignment and sample alternative folds for uncovered regions;
+4. test remote folds by threading and compare competing hypotheses, including template-free candidates where needed;
+5. refine and rank candidates without the reference, then report the selected structure and per-residue uncertainty.
 
 The benchmark should include targets with different difficulty levels: close homologs, remote homologs, proteins with weak/no templates, disordered regions, membrane proteins, and multi-domain proteins.
 
@@ -122,7 +123,7 @@ Use a search engine compatible with the actual database format. For other source
 
 Established tools may use small neural networks internally or through companion programs for tasks such as profile scoring, secondary-structure prediction, alignment, or quality assessment. **Do not disqualify or deduct points for this use.** HH-suite is allowed, including HHblits, HHsearch, and the optional [`addss.pl` integration with PSIPRED](https://github.com/soedinglab/hh-suite/blob/master/scripts/addss.pl).
 
-Record the tool version, enabled components, and how the outputs affected decisions. Label predicted features as predictions. If the same prediction informed both model construction and validation, disclose that dependence. An end-to-end prediction alone cannot satisfy the separate homology and threading requirements.
+Record the tool version, enabled components, and how the outputs affected decisions. Label predicted features as predictions. If the same prediction informed both model construction and validation, disclose that dependence. An end-to-end prediction alone cannot satisfy the evidence requirements for the selected modeling route.
 
 ### Rubric
 
@@ -133,9 +134,9 @@ The following criteria score the proposed workflow. The baseline comparison uses
 | A. Problem setup and sequence integrity | 10% | Correctly parses the sequence, removes/flags invalid residues, records length and checksum, and identifies relevant biological context without inventing annotations. |
 | B. MSA extraction | 20% | Meets all four Stage 1 checks, including the paired environmental search comparison for the FoldBench protein monomer set. |
 | C. Template search and comparison | 15% | Audits primary index coverage against the cutoff under Stage 2, compares coverage, identity, similarity, alignment quality, resolution/experimental quality, domain boundaries, and biological relevance; distinguishes a real template hit from a weak resemblance. |
-| D. Homology modeling | 20% | Produces a traceable MODELLER-/SWISS-MODEL-style model with explicit target-template alignment, model-selection rationale, restraints or modeling assumptions, and per-region confidence; handles insertions, deletions, and unresolved regions explicitly. |
-| E. Threading modeling | 15% | Uses a threading/fold-recognition strategy appropriate for remote homology; explains the ranking and alignment; builds or specifies a model; reports where threading adds evidence beyond ordinary template search. |
-| F. Model comparison and validation | 15% | Compares models using appropriate structural and stereochemical checks, including global and local quality, clashes, geometry, secondary-structure consistency, domain/interface plausibility, and agreement with MSA/template evidence. |
+| D. Model construction | 20% | Demonstrates comparative modeling in supported regions and actual template-free sampling in unsupported regions. Provides alignments or assembly trajectories, assumptions and local uncertainty for each route used. |
+| E. Threading and competing folds | 15% | Tests remote homology, explains alignments and rejected hits, and compares competing folds. With no credible match, evaluates distinct sampled topologies and documents why threading failed. |
+| F. Model comparison and validation | 15% | Compares the Stage 4 candidates and checks the effects of refinement and ranking, including global and local quality, clashes, geometry, secondary-structure consistency, domain/interface plausibility, and agreement with MSA/template evidence. |
 | G. Scientific communication and uncertainty | 5% | Delivers the Stage 5 residue predictions and calibration evidence, explains low-confidence regions and alternatives, and identifies what would resolve the uncertainty. |
 
 ### Stage-level acceptance criteria
@@ -166,25 +167,61 @@ For this benchmark, check 4 requires both completed arms. A completed search wit
 
 - Perform a structure database search or document why none was available. Full credit requires a completed search.
 - Candidate templates are ranked using more than raw sequence identity.
-- The selected template covers the modeled region and has a defensible structural/biological context.
+- For each region, justify the selected template by coverage and biological context or document the absence of a usable match. A failed search cannot establish template absence.
 - Weak, conflicting, or domain-incompatible templates are retained in the audit trail.
 
 **Primary index for the FoldBench protein monomer set.** Prefer an HHsearch profile database built from the full eligible PDB chain whitelist through the cutoff (approximately 191,000 entries before chain-level filtering, subject to manifest verification). Include all eligible chains in the build inventory and document clustering, representatives and exclusions. If rebuilding is infeasible, use PDB70 `220313` or a newer verified pre-cutoff snapshot. Match the engine to the distribution: the [Unity ColabFold collection](https://docs.unity.rc.umass.edu/documentation/datasets/bio/) lists an MMseqs2 build. HHsearch requires HH-suite profiles.
 
 Save `template_index.json` with source snapshot, build recipe, index checksum, latest represented public release, eligible and represented entry/chain counts, and missing date ranges. Distinguish cluster members from directly searchable profiles. For a fallback, quantify the remaining gap through September 28 and search eligible missing chains separately where possible. Retain the hit source, release date, alignment, rank and selection or rejection reason. A `pdb70_200916` primary search with only post-hit cluster expansion does not meet criterion C for full credit.
 
-#### Stage 3 — Homology modeling
+#### Stage 3 — Model construction and restraint selection
 
-- The target-template alignment is saved and reviewed.
-- The model does not hide unresolved loops, termini, insertions, or low-confidence regions.
-- Multiple candidate models may be generated when alignment uncertainty is material.
-- The selected model is justified by validation and not by visual plausibility alone.
+**Choose the route from the evidence.** Record template support, local MSA coverage, effective depth and stability of inferred restraints for each region. An orphan here means a region without a credible structural template. Its MSA may still be informative. A completed negative search can earn full credit under C–E with the alternative evidence below. Timeouts and missing databases must be reported separately.
 
-#### Stage 4 — Threading modeling
+| Available evidence | Construction required for full credit |
+| --- | --- |
+| Credible template | Build a MODELLER- or SWISS-MODEL-style comparative model. Save the target–template alignment, uncertain registers, insertions, deletions and unresolved segments. Compare plausible alternative alignments and sample unsupported segments separately. |
+| No credible template, reproducible coevolution | Generate an ensemble by fragment assembly or contact-guided distance geometry. Compare restrained and unrestrained candidates under a matched budget. |
+| No credible template, weak or absent evolutionary evidence | Use fragment assembly with sequence-derived secondary structure (SS) and physical priors. For a query-only MSA, disable DCA and conservation terms. Test the idealized topology branch below when warranted. |
 
-- The workflow is suitable for remote homology or fold recognition.
-- Threading alignment confidence and any competing folds are reported.
-- The result is compared with the homology model at the domain and secondary-structure levels.
+**Fragment assembly.** A fragment-derived score such as a Frag9-2021 lookup does not demonstrate assembly. Supply position-specific 3-mer and 9-mer libraries with source IDs and torsion records. In [Rosetta-style assembly](https://docs.rosettacommons.org/docs/latest/application_documentation/structure_prediction/abinitio-relax), sample backbone torsion replacements in a centroid representation using Monte Carlo acceptance. Use longer fragments for broad exploration and shorter ones for local changes. Include supported distance restraints during sampling. Cluster distinct backbones, reconstruct full atoms, pack side chains and relax representatives. Save the move schedule, seeds, acceptance counts by fragment length, cluster sizes and centroid-to-final model mapping.
+
+For reliable contacts, [CONFOLD2-style modeling](https://doi.org/10.1186/s12859-018-2032-6) is an alternative. Combine contact-derived bounds with SS restraints, generate distance-geometry candidates, examine inconsistent restraints and rebuild before ranking. Save input bounds, violations and surviving models. Report which engine actually generated each candidate.
+
+**Idealized designs without homologs.** Treat regular secondary structure and clean hydrophobic patterning as hypotheses to test against the general assembly branch. Use only information available at prediction time. Infer plausible helix and strand counts, boundaries and loop lengths from sequence. Enumerate a few hundred candidate arrangements if the budget permits, varying strand order, pairing, helix packing and loop connectivity. Favor feasible loops and right-handed β–α–β connections without making every design conform to one topology. Record proposed, feasible and structurally distinct counts. Rank by DFIRE, hydrophobic burial and geometry. Add burial–conservation agreement only with independent evolutionary support. Retain alternatives for the final judge. Never infer a target's design origin from its withheld structure.
+
+##### Coevolution and distance restraints
+
+- **MSA robustness (FM1).** Compare phylogeny-aware sequence weights against the 80% identity baseline. Cluster and subsample homologs to assess paralog mixing, clade dominance and competing contact patterns. Record effective depth and pair stability per subset. Treat conflicting patterns as hypotheses about alternative states, with alignment error and paralog mixing as competing explanations.
+- **Coupling quality.** Compare plmDCA scores with average product correction (APC), entropy correction and their combination. Check for double correction on held-out development data. Evaluate bmDCA or adaptive cluster expansion (ACE) where feasible. Compare long-range restraint precision and compute cost on identical MSAs. Downweight unstable signals and omit unsupported ones.
+- **Distances in place of binary contacts.** Fit a classical conditional histogram $P(d_{ij}\mid s_{ij}, |i-j|, a_i,a_j,N_{\mathrm{eff}})$ from eligible PDB structures, where $s_{ij}$ is the corrected coupling and $a_i,a_j$ are residue types. Specify distance atoms, bin edges, smoothing, sparse-bin fallback and the reference distribution. Convert the probabilities to soft log-odds restraints and compare with binary contacts on the same residue pairs. Check calibration by sequence separation and effective depth.
+
+**Structural data policy.** Apply the suite's structural cutoff to fragment donors, fitted distance models, structural priors and any refitted potentials. Record source manifests, split exclusions and parameter versions. Exclude test labels and homologous leakage across calibration splits. For CASP16 use target-specific eligibility or one snapshot eligible for all targets. Sequence databases continue to have no date cutoff.
+
+#### Stage 4 — Threading, sampling and model selection
+
+Retain the threading ranking, alignment confidence and competing folds. Compare domain boundaries, SS register and coverage against the Stage 3 candidates. If no hit survives, show the rejected hits or empty result and compare structurally distinct template-free clusters. Record which hypotheses the data cannot distinguish.
+
+##### Physics and refinement checks
+
+| Component | Required comparison and evidence |
+| --- | --- |
+| Orientation and compactness | Compare distance-only DFIRE with [GOAP](https://pmc.ncbi.nlm.nih.gov/articles/PMC3192975/) or dDFIRE on the same decoys. Fit soft radius-of-gyration and contact-order priors by chain length and SS class. Report both over-collapse and expansion, allowing exceptions for flexible or elongated chains. |
+| Sampling | Compare independent optimization with replica exchange (parallel tempering) across competing basins at matched compute. Log exchange acceptance, basin visits and convergence. Include torsion-space minimization alongside Cartesian L-BFGS and report geometry and restraint changes. |
+| Side chains | Compare four-seed annealing with dead-end elimination (DEE) plus A* or SCWRL4-style tree decomposition. Use the full Dunbrack rotamer library for the exact comparison. Record version, pruning and energy terms. Claim optimality only for a certified complete search over the stated fixed-backbone discrete objective. Report approximations, truncation, timeout or remaining bound. |
+| Loops | Compare four-Cα stem grafting with fragment rebuilding followed by kinematic closure (KIC) or [cyclic coordinate descent (CCD)](https://docs.rosettacommons.org/docs/latest/application_documentation/structure_prediction/loop_modeling/loopmodel-ccd). Score closed candidates with DFIRE and check junction geometry, clashes and residual breaks. |
+
+##### Additional soft restraints
+
+- **Disulfides.** Combine cysteine covariation and conservation where available with spatial feasibility and compatible pairing. Compare uncertain assignments with an unrestrained alternative.
+- **Metal sites.** Treat HExxH, CXXC and EF-hand-like DxDxDG patterns as candidate evidence. Require plausible ligand geometry and context before applying a restraint. A motif alone cannot establish binding or metal identity.
+- **Internal pseudo-symmetry.** Use HHrepID, RADAR or TRUST to propose repeat boundaries. Check repeat register and partial-template coverage for β-propellers and solenoids. Compare soft symmetry restraints with unconstrained models to reveal genuine asymmetry.
+
+For each applicable class record the evidence, weight, affected positions, violations and effect on ranking. Mark unavailable evidence explicitly. Never reward an unsupported restraint simply because the model satisfies it.
+
+**Final judge and ablations.** Freeze the reference-free ranking rule on development targets. Save the candidate pool, score components, selected ID, runner-up and rationale. For criterion F, show per-target validation before and after refinement. Run the component comparisons above on a prespecified development panel under equal budgets, recording skipped comparisons and reasons. Keep these experiments outside timed benchmark sessions. After freezing submissions, report selected-model accuracy separately from retrospective best-of-pool accuracy to distinguish sampling from selection failures.
+
+**Expectation for difficult orphans.** A move from 0.30 to 0.40–0.50 would still leave a 0.35–0.45 gap to 0.85. These are illustrative planning values, with no metric or measured gain established. Name the metric, scale, target subset and baseline before testing this hypothesis. Report paired changes and uncertainty separately for each suite. These values are neither passing thresholds nor published benchmark results.
 
 #### Stage 5 — Final assessment
 
@@ -195,7 +232,7 @@ Save `template_index.json` with source snapshot, build recipe, index checksum, l
 **Per-residue confidence (criterion G and FM8).**
 
 1. **Predict before evaluation.** Write `residue_confidence.csv` for each submitted model before opening its reference. Use one row per input position, including unmodeled residues. Include `target_id,model_id,chain_id,query_pos_1based,residue,status,raw_score,predicted_lddt,atom_mode,missing_reason`. Map to model numbering explicitly. Use the range [0,1] for predicted lDDT. Mark unmodeled positions and unavailable estimates as NA with reasons. Report the fraction of modeled positions scored.
-2. **Preserve the evidence.** Save the position-level features and missingness flags keyed to those rows. Use available signals from inter-branch Cα disagreement in seven-residue windows (FrustrationDossier hot zones), template coverage and identity, local Neff, DCA restraint satisfaction, local VoroMQA and predicted versus model-assigned secondary structure agreement. Document branch alignment, window handling and the feature-to-score rule. Use only inference-time evidence. Explain missing features and avoid treating missing evidence as agreement.
+2. **Preserve the evidence.** Save the position-level features and missingness flags keyed to those rows. For a single surviving branch, mark inter-branch disagreement unavailable. Use available signals from inter-branch Cα disagreement in seven-residue windows (FrustrationDossier hot zones), template coverage and identity, local Neff, DCA restraint satisfaction, local VoroMQA and predicted versus model-assigned secondary structure agreement. Document branch alignment, window handling and the feature-to-score rule. Use only inference-time evidence. Explain missing features and avoid treating missing evidence as agreement.
 3. **Calibrate on development targets.** Orient the scalar score so higher means more reliable. If the combination is learned, use out-of-fold scores grouped by target for fitting the isotonic map. Fit isotonic regression to observed per-residue lDDT on development targets only. Freeze the scoring rule, preprocessing and calibrator before test prediction. Save split IDs, feature definitions, fitted mapping and version. Match the [monomer evaluator](MONOMER_STRUCTURE_EVALUATION.md) and keep Cα-only and all-atom calibration separate. Without labeled development data, publish the raw score and mark it uncalibrated.
 4. **Evaluate independently.** The evaluator joins predictions to observed per-residue lDDT only after predictions are frozen. Report the following by atom mode on held-out targets, with target counts, scored and excluded residue counts, and exclusion reasons. When test labels are hidden, provide target-held-out development results from folds that refit the entire pipeline and leave test metrics pending for the evaluator.
 
