@@ -26,8 +26,9 @@ The implementation must:
 3. compute the metrics below;
 4. run clash analysis on the predicted PDB;
 5. run DSSP on prediction and reference and compare secondary-structure composition;
-6. generate PyMOL scripts, PNG figures, and an optional `.pse` session;
-7. write `summary.json`, `residue_metrics.csv`, `contact_metrics.csv`, `clashes.csv`, `secondary_structure.csv`, and `run_manifest.json`.
+6. calculate the coverage of the template structures actually used during prediction;
+7. generate PyMOL scripts, 2D distance/contact maps, PNG figures, and an optional `.pse` session;
+8. write `summary.json`, `residue_metrics.csv`, `contact_metrics.csv`, `clashes.csv`, `secondary_structure.csv`, `template_coverage.csv`, and `run_manifest.json`.
 
 The tool must detect the atom completeness of each input independently and expose it in the report:
 
@@ -84,9 +85,46 @@ Use the following order:
 3. Report aligned length, gaps in each structure, sequence identity, sequence coverage, and unmapped residues.
 4. Compute correspondence-dependent metrics only on mapped residues and report the denominator explicitly.
 
-## 1. Structural similarity metrics
+## 1. Template-structure coverage sanity check
 
-### 1.1 lDDT
+Template coverage is a process/sanity-check metric, not a prediction-accuracy metric. It measures how much of the target sequence was covered by the template structures actually used by the modeling run.
+
+### Required template input
+
+The evaluator must accept a machine-readable template manifest, for example:
+
+```text
+template_id,template_chain,target_residue_indices,template_residue_indices,
+aligned_residue_count,template_length,alignment_score,template_resolution
+```
+
+The implementation may also accept an AF2/AF3-specific alignment export, but it must normalize it into the same internal schema and preserve the raw source file. If no template manifest is available, report `template_coverage_status = unavailable_no_template_manifest`; do not infer template use from the final PDB alone.
+
+### Coverage definitions
+
+For target length `L`:
+
+```text
+per_template_coverage_pct = 100 * aligned_target_residues_for_template / L
+union_template_coverage_pct = 100 * target_residues_covered_by_at_least_one_used_template / L
+selected_template_coverage_pct = 100 * target_residues_covered_by_the_selected_primary_template / L
+```
+
+The report must distinguish `selected_template_coverage_pct` from `union_template_coverage_pct`, report `template_count_used`, and list covered and uncovered target residues. Overlapping templates must not double count target residues.
+
+Required outputs:
+
+- `template_coverage.csv` with one row per template and a summary row;
+- selected, union, and per-template coverage percentages;
+- a target-position coverage track showing covered/uncovered residues;
+- a warning when the final model contains long regions outside template coverage;
+- exact template IDs, database/version, alignment source, and cutoff date in `run_manifest.json`.
+
+Do not combine template coverage with lDDT/TM-score into one accuracy score. In the benchmark report, label it as `process_sanity_metrics`.
+
+## 2. Structural similarity metrics
+
+### 2.1 lDDT
 
 Compute global and per-residue lDDT using a standard implementation, preferably OpenStructure/`ost` or another version-pinned implementation. lDDT is superposition-free and measures whether local interatomic distances in the prediction reproduce those in the reference.
 
@@ -108,7 +146,7 @@ Required outputs:
 
 Do not substitute pLDDT for lDDT. pLDDT is a prediction confidence estimate; lDDT here is a reference-dependent accuracy metric.
 
-### 1.2 TM-score
+### 2.2 TM-score
 
 Run a version-pinned `TM-align` or `US-align` executable and parse stdout without relying on fragile screen-scraping. Report both normalizations when available:
 
@@ -121,7 +159,7 @@ Run a version-pinned `TM-align` or `US-align` executable and parse stdout withou
 
 TM-score is a global fold/topology metric and must not be interpreted as local accuracy. Keep the raw tool output in `results/raw/tmalign.stdout`.
 
-### 1.3 RMSD: Cα, backbone, and full atom
+### 2.3 RMSD: Cα, backbone, and full atom
 
 Report RMSD with an explicit atom scope. RMSD must be calculated after a documented least-squares/Kabsch superposition of the mapped atom pairs; also report the number of atom pairs and residues included.
 
@@ -155,7 +193,7 @@ rmsd_ca_aligned_residues,rmsd_backbone_atom_pairs,rmsd_all_atom_atom_pairs
 
 Do not compare Cα RMSD and full-atom RMSD as interchangeable scores. Cα RMSD assesses fold/backbone placement; full-atom RMSD additionally reflects side-chain packing and local atom placement.
 
-### 1.4 Additional typical metrics
+### 2.4 Additional typical metrics
 
 Implement the following whenever the required inputs are available:
 
@@ -171,7 +209,7 @@ For Cα-only input, omit full-atom RMSD, bond geometry, Ramachandran, rotamer, a
 
 Every metric must include its definition, tool/version, input subset, and denominator in `run_manifest.json`.
 
-## 2. Long-range contact precision
+## 3. Long-range contact precision
 
 ### Contact definition
 
@@ -212,7 +250,7 @@ Required outputs:
 
 Exclude diagonal and duplicate pairs. Handle missing residues by removing those pairs from the eligible set and reporting the resulting denominator.
 
-## 3. Non-bonded heavy-atom clash analysis
+## 4. Non-bonded heavy-atom clash analysis
 
 Compute clashes on the predicted structure using all pairs of non-bonded heavy atoms from different residues, excluding disulfide bridges. This analysis is valid only for `all_atom` input (or an explicitly declared atom-complete subset). For `ca_only` and partial-backbone input, set clash metrics to `null`, write an empty `clashes.csv` with the correct schema, and state `clash_analysis_status = skipped_requires_all_atom`.
 
@@ -251,7 +289,7 @@ Required outputs:
 
 The report must distinguish a geometric clash from a steric contact. A close contact is not automatically a clash unless it satisfies the formula above.
 
-## 4. DSSP secondary-structure composition
+## 5. DSSP secondary-structure composition
 
 Run `mkdssp` on both normalized structures when the input contains sufficient backbone atoms and the executable accepts the files. DSSP assigns secondary structure from coordinates; it does not predict secondary structure. A Cα-only structure does not contain the hydrogen-bond and backbone geometry required for standard DSSP, so its DSSP result must be `unavailable`, not an inferred percentage.
 
@@ -288,7 +326,49 @@ Do not compare percentages if the chain mapping or valid-residue denominator dif
 
 For a Cα-only prediction versus an all-atom reference, the output should still include the reference's Helix/Strand/Coil percentages, but prediction percentages and all DSSP agreement metrics must be `null` with an explicit reason. If a separate sequence-to-secondary-structure predictor is provided, it must be reported under a different metric namespace such as `predicted_ss3`, not merged with DSSP.
 
-## 5. PyMOL visualization
+## 6. 2D distance-map and contact-map visualization
+
+The evaluator must generate 2D maps in addition to the 3D PyMOL view. All maps must use the same residue correspondence and representative-atom policy as the contact metrics.
+
+### 6.1 Distance-map comparison
+
+Build an `L × L` pairwise distance matrix for prediction and reference using Cβ atoms, Cα for glycine, and Cα for every residue when the structure is Cα-only. Use mapped target residues in the same order for both structures.
+
+Generate a figure with at least four panels:
+
+1. prediction distance map in Å;
+2. reference distance map in Å;
+3. signed difference map `prediction - reference` in Å;
+4. absolute difference map `abs(prediction - reference)` in Å.
+
+Missing residues or missing representative atoms must be masked and displayed as `NA`, never as zero distance. Use the same color scale for prediction and reference and a diverging scale centered at zero for the signed difference.
+
+Required files:
+
+- `figures/distance_map_comparison.png`;
+- `figures/distance_map_comparison.svg`;
+- `distance_maps.npz` containing matrices, residue indices, mapping mask, and cutoff metadata.
+
+### 6.2 Binary contact-map comparison
+
+Use the configured contact cutoff, default 8.0 Å, to convert each distance matrix into a binary contact map. Exclude diagonal entries and use an explicit sequence-separation mask for long-range maps.
+
+Generate a figure with at least four panels:
+
+1. predicted binary contact map;
+2. reference binary contact map;
+3. true-positive / false-positive / false-negative map;
+4. long-range contact disagreement map or a clearly labeled difference map.
+
+Required files:
+
+- `figures/contact_map_comparison.png`;
+- `figures/contact_map_comparison.svg`;
+- `contact_maps.npz` containing prediction/reference maps, long-range mask, residue indices, and contact cutoff.
+
+The legend must state the representative atom policy, cutoff, and long-range sequence-separation threshold. These maps are descriptive structure comparisons; contact precision/recall must still use the ranked contact-list procedure when a prediction score matrix exists.
+
+## 7. PyMOL visualization
 
 Generate a deterministic PyMOL script and, if PyMOL is installed, execute it in headless mode.
 
@@ -312,7 +392,7 @@ Mode-specific visualization requirements:
 
 Use PyMOL commands such as `load`, `align` or a precomputed transformation, `show cartoon`, `color`, `distance`, `ray`, `png`, and `save`. The generated script must be runnable without interactive clicks. Save the exact script as `results/pymol/visualize.py` and the session as `results/pymol/analysis.pse` when the executable is available.
 
-## 6. Output contract
+## 8. Output contract
 
 The command must create this minimum layout:
 
@@ -324,11 +404,17 @@ results/
 ├── contact_metrics.csv
 ├── clashes.csv
 ├── secondary_structure.csv
+├── template_coverage.csv
 ├── figures/
 │   ├── residue_lddt.png
 │   ├── contact_map.png
+│   ├── contact_map_comparison.png
+│   ├── distance_map_comparison.png
 │   ├── secondary_structure_composition.png
+│   ├── template_coverage.png
 │   └── pymol_model_vs_reference.png
+├── distance_maps.npz
+├── contact_maps.npz
 ├── raw/
 │   ├── tmalign.stdout
 │   ├── prediction.dssp
@@ -373,7 +459,7 @@ It must also contain these mode and availability fields:
 }
 ```
 
-## 7. Verification and tests
+## 9. Verification and tests
 
 The LLM-generated implementation must include unit and integration tests for:
 
@@ -389,6 +475,10 @@ The LLM-generated implementation must include unit and integration tests for:
 - two Cα-only structures computing contacts and Cα structural metrics without fabricating side-chain atoms;
 - a backbone-only structure being distinguished from an all-atom structure;
 - a malformed Cα-only PDB not being silently upgraded to all-atom;
+- selected-template and union-template coverage matching a hand-calculated alignment example;
+- overlapping templates not double counting target residues;
+- distance maps using Cα representatives for Cα-only structures and masking missing residues;
+- contact maps using the configured cutoff and producing correct TP/FP/FN pixels;
 - a missing external executable producing a clear error;
 - rerunning the same command producing byte-stable CSV/JSON outputs except for timestamps.
 
