@@ -121,11 +121,45 @@ Run a version-pinned `TM-align` or `US-align` executable and parse stdout withou
 
 TM-score is a global fold/topology metric and must not be interpreted as local accuracy. Keep the raw tool output in `results/raw/tmalign.stdout`.
 
-### 1.3 Additional typical metrics
+### 1.3 RMSD: Cα, backbone, and full atom
+
+Report RMSD with an explicit atom scope. RMSD must be calculated after a documented least-squares/Kabsch superposition of the mapped atom pairs; also report the number of atom pairs and residues included.
+
+#### Cα RMSD (`rmsd_ca`)
+
+- Available for `ca_only`, `backbone`, and `all_atom` structures.
+- Use one Cα atom per mapped residue.
+- This is the primary RMSD for Cα-only predictions and must not be replaced by zero or marked as full-atom RMSD.
+- Report `rmsd_ca_aligned_residues`, sequence coverage, and the alignment method.
+
+#### Backbone RMSD (`rmsd_backbone`)
+
+- Available only when both structures contain the mapped backbone atoms N, Cα, C, and O, unless a narrower scope is explicitly requested.
+- The default backbone atom set is `N, CA, C, O`.
+- If only Cα is present, set `rmsd_backbone = null` with reason `requires_backbone_atoms`.
+
+#### Full-atom RMSD (`rmsd_all_atom`)
+
+- Available only when both structures are `all_atom` or contain an explicitly declared common all-heavy-atom subset.
+- Match atoms by chain, residue mapping, residue name, atom name, and alternate-location policy.
+- Exclude hydrogens by default and report whether heteroatoms/ligands were excluded.
+- Require a minimum atom-pair count and report missing atoms; do not fabricate missing side chains.
+- If either structure is Cα-only or backbone-only, set `rmsd_all_atom = null` with reason `requires_all_atom_coordinates`.
+
+The report must include all applicable RMSDs together, never a single ambiguous field called only `rmsd`:
+
+```text
+rmsd_ca,rmsd_backbone,rmsd_all_atom,
+rmsd_ca_aligned_residues,rmsd_backbone_atom_pairs,rmsd_all_atom_atom_pairs
+```
+
+Do not compare Cα RMSD and full-atom RMSD as interchangeable scores. Cα RMSD assesses fold/backbone placement; full-atom RMSD additionally reflects side-chain packing and local atom placement.
+
+### 1.4 Additional typical metrics
 
 Implement the following whenever the required inputs are available:
 
-- Cα RMSD and backbone RMSD after structural alignment;
+- Cα RMSD, backbone RMSD, and full-atom RMSD after structural alignment, subject to the atom-scope rules above;
 - GDT-TS and GDT-HA, using a standard implementation such as TM-score/US-align output or an equivalent validated implementation;
 - aligned residue fraction and sequence identity;
 - per-residue distance error after the chosen alignment;
@@ -133,7 +167,7 @@ Implement the following whenever the required inputs are available:
 - secondary-structure agreement (Q3 accuracy and a 3×3 confusion matrix);
 - optional MolProbity-style geometry metrics: bond-length outliers, bond-angle outliers, Ramachandran outliers, rotamer outliers, and all-atom clashscore.
 
-For Cα-only input, omit bond geometry, Ramachandran, rotamer, and all-atom clashscore metrics. Emit them as `null` with a machine-readable reason such as `requires_all_atom_or_backbone_coordinates` rather than returning zero.
+For Cα-only input, omit full-atom RMSD, bond geometry, Ramachandran, rotamer, and all-atom clashscore metrics. Emit them as `null` with a machine-readable reason such as `requires_all_atom_or_backbone_coordinates` rather than returning zero.
 
 Every metric must include its definition, tool/version, input subset, and denominator in `run_manifest.json`.
 
@@ -310,7 +344,11 @@ results/
 {
   "input": {},
   "mapping": {},
-  "structure_metrics": {},
+  "structure_metrics": {
+    "rmsd_ca": null,
+    "rmsd_backbone": null,
+    "rmsd_all_atom": null
+  },
   "contact_metrics": {},
   "clash_metrics": {},
   "secondary_structure_metrics": {},
