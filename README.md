@@ -30,6 +30,8 @@ See [RUBRICS.md](RUBRICS.md) for the evaluation specification.
 
 See [DATABASES.md](DATABASES.md) for official AlphaFold2/3 sequence, structure, template, and AlphaFold DB download links, including the full and reduced database recipes.
 
+For benchmark-wide aggregation and automatic HTML reporting, see [BENCHMARK_REPORT_RUBRICS.md](BENCHMARK_REPORT_RUBRICS.md).
+
 ## Status
 
 Early-stage benchmark design. The first milestone is a small, auditable set of protein targets spanning easy, remote-homology, disordered, oligomeric, and membrane-protein cases.
