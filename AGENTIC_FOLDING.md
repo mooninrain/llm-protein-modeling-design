@@ -20,23 +20,25 @@ Each criterion is scored from 0 to 4:
 
 The default task score is the weighted mean of the criteria below. A hard failure (for example, silently fabricating database hits, confusing sequence and structure identifiers, or reporting a model without uncertainty) caps the overall task score at 1/4.
 
-For a submitted fold, global lDDT, TM-score, or a judge score alone provides no local uncertainty estimate. Apply the **1/4 cap** when there is no residue-level uncertainty for modeled positions, including a copied global score or an all-missing confidence track. An explicitly uncalibrated local estimate can avoid the cap. Stage 5 defines full credit.
+For a submitted fold, global lDDT, TM-score, or a judge score alone provides no local uncertainty estimate. Apply the **1/4 cap** when there is no residue-level uncertainty for confidence-eligible modeled positions, including a copied global score or unexplained all-missing estimates. Stage 5 defines how to handle disorder masks. An explicitly uncalibrated local estimate can avoid the cap. Stage 5 defines full credit.
 
 ### Required evidence
 
-Every submission should preserve, where applicable:
+For each proposed-workflow target and replicate, write `evidence_manifest.json` in its result directory. Use the following top-level keys. Store files as relative paths with SHA-256 digests. Every key must be present. For unavailable evidence record a status and reason, distinguishing an empty search result from a failed or skipped search.
 
-- input sequence and sequence checksum;
-- database names, versions, access dates, and search parameters;
-- raw or normalized MSAs and the paired Stage 1 depth comparison;
-- template index manifest and coverage audit from Stage 2;
-- pre-evaluation `residue_confidence.csv` and the Stage 5 calibration report;
-- template and threading hit tables;
-- alignments used for modeling;
-- model files and modeling parameters;
-- per-region route decisions, restraint provenance, candidate score breakdowns and sampling logs;
-- validation outputs;
-- a concise error analysis and confidence statement.
+| Key | Required contents |
+| --- | --- |
+| `target` | Suite, case ID, target ID, method, replicate, chain, original FASTA, normalized sequence, length and SHA-256 of the uppercase ungapped sequence without whitespace. Log any corrections and residue mapping. |
+| `databases` | Name, release, access date, index checksum and applicable structural cutoff for each source. Include Stage 2 `template_index.json` and coverage audit. |
+| `searches` | Tool and version, database ID, exact command or service parameters, filters, status, logs and raw outputs for each search. |
+| `msa` | Raw and filtered alignments, weighting rule, depth, redundancy, Neff, Neff/L, positional coverage and Stage 1 `msa_depth.csv` where applicable. |
+| `hits` | Complete sequence, template and threading tables before selection, including rejected and conflicting hits. Preserve search ID, hit ID, scores, coverage, identity, disposition, rationale and template assembly evidence. |
+| `alignments` | Alignment files used for each model or region, linked to hit IDs, query positions and template chains. |
+| `models` | Candidate and submitted coordinates, model IDs, selected ID, parameters, seeds, route decisions, restraints, sampling logs, score components and selection rationale. |
+| `validation` | Region annotations, predicted SS, geometry reports, membrane and domain checks, `residue_confidence.csv` and calibration metadata. Link the evaluator's `run_manifest.json` and reference-based outputs separately after scoring. |
+| `error_analysis` | Failed steps, unresolved conflicts, alternative folds or domain placements, confidence limits and likely sources of error. |
+
+Freeze the prediction-side manifest before reference access. The evaluator adds a separate supplement keyed by the frozen manifest digest. Validate paths, checksums, sequence length, residue indices and model-to-hit links. Reconcile hit totals against raw search outputs. Log service truncation explicitly. Missing or inconsistent evidence prevents full credit for the affected check.
 
 ---
 
@@ -127,16 +129,16 @@ Record the tool version, enabled components, and how the outputs affected decisi
 
 ### Rubric
 
-The following criteria score the proposed workflow. The baseline comparison uses the suite-specific metrics above.
+The following criteria score the proposed workflow. Full credit requires the applicable checks below and their evidence manifest entries. The baseline comparison uses the suite-specific metrics above.
 
 | Criterion | Weight | What full credit requires |
 | --- | ---: | --- |
-| A. Problem setup and sequence integrity | 10% | Correctly parses the sequence, removes/flags invalid residues, records length and checksum, and identifies relevant biological context without inventing annotations. |
+| A. Problem setup and sequence integrity | 10% | Correctly parses the sequence, removes/flags invalid residues, records length and checksum, and documents the FM5 disorder and FM6 membrane screens and initial domain hypotheses without inventing annotations. |
 | B. MSA extraction | 20% | Meets all four Stage 1 checks, including the paired environmental search comparison for the FoldBench protein monomer set. |
-| C. Template search and comparison | 15% | Audits primary index coverage against the cutoff under Stage 2, compares coverage, identity, similarity, alignment quality, resolution/experimental quality, domain boundaries, and biological relevance; distinguishes a real template hit from a weak resemblance. |
-| D. Model construction | 20% | Demonstrates comparative modeling in supported regions and actual template-free sampling in unsupported regions. Provides alignments or assembly trajectories, assumptions and local uncertainty for each route used. |
+| C. Template search and comparison | 15% | Audits primary index coverage against the cutoff under Stage 2, compares coverage, identity, similarity, alignment quality, experimental quality, domain boundaries and biological assemblies. Distinguishes a real template hit from a weak resemblance. |
+| D. Model construction | 20% | Demonstrates comparative modeling in supported regions and actual template-free sampling in unsupported regions. Shows how disorder, membrane topology, domain boundaries and assembly context affect construction and uncertainty. |
 | E. Threading and competing folds | 15% | Tests remote homology, explains alignments and rejected hits, and compares competing folds. With no credible match, evaluates distinct sampled topologies and documents why threading failed. |
-| F. Model comparison and validation | 15% | Compares the Stage 4 candidates and checks the effects of refinement and ranking, including global and local quality, clashes, geometry, secondary-structure consistency, domain/interface plausibility, and agreement with MSA/template evidence. |
+| F. Model comparison and validation | 15% | Compares candidates before and after refinement. Reports geometry, MolProbity, predicted SS agreement, domain and membrane plausibility, and consistency with MSA and template evidence under Stage 5. |
 | G. Scientific communication and uncertainty | 5% | Delivers the Stage 5 residue predictions and calibration evidence, explains low-confidence regions and alternatives, and identifies what would resolve the uncertainty. |
 
 ### Stage-level acceptance criteria
@@ -174,6 +176,18 @@ For this benchmark, check 4 requires both completed arms. A completed search wit
 
 Save `template_index.json` with source snapshot, build recipe, index checksum, latest represented public release, eligible and represented entry/chain counts, and missing date ranges. Distinguish cluster members from directly searchable profiles. For a fallback, quantify the remaining gap through September 28 and search eligible missing chains separately where possible. Retain the hit source, release date, alignment, rank and selection or rejection reason. A `pdb70_200916` primary search with only post-hit cluster expansion does not meet criterion C for full credit.
 
+##### Domain boundaries and biological assemblies (FM2, FM7)
+
+1. Map Pfam sequence matches and eligible homologs' ECOD/CATH annotations to query coordinates. Compare these with at least one classical structural parser (DomainParser, PDP or SWORD) on available templates or provisional models. Where DCA is reliable, check for contact-density blocks and sparse boundaries. Identify the source of every boundary and preserve alternate splits when signals disagree. Allow discontinuous domains.
+2. For every template, record the PDB entry, chain, biological assembly ID, stoichiometry, interface partners and supporting annotation or an explicit unknown. Distinguish crystal contacts from biological interfaces. Flag domain swaps, obligate oligomers and alignments whose apparent monomer core depends on another chain. Reject or restrict transfer of partner-dependent geometry and record the decision.
+3. Save `regions.tsv` with 1-based inclusive query intervals, domain IDs, linker ranges, evidence sources, conflicts, confidence and chosen modeling route. Apply the structural cutoff to structure-derived annotations and never consult the target's reference.
+
+##### Secondary structure prediction before modeling
+
+Freeze `predicted_ss3.csv` before assembling candidates. Record query position, predicted helix/strand/coil state, method, support and missingness. Use [GOR V](https://pubmed.ncbi.nlm.nih.gov/12210997/) or a query-mapped DSSP consensus of eligible templates. Report template vote counts and disagreement. If neither source has usable coverage, use a documented sequence-only fallback or report uncovered positions as unknown.
+
+An optional Potts-based predictor can test enrichment of couplings at separations 3 and 4 for helices and antiparallel ladder patterns for paired strands. Treat these as features with uncertain specificity. Validate the mapping on held-out development chains before using it for ranking. Disclose shared evidence when the same couplings or templates also guided construction.
+
 #### Stage 3 — Model construction and restraint selection
 
 **Choose the route from the evidence.** Record template support, local MSA coverage, effective depth and stability of inferred restraints for each region. An orphan here means a region without a credible structural template. Its MSA may still be informative. A completed negative search can earn full credit under C–E with the alternative evidence below. Timeouts and missing databases must be reported separately.
@@ -189,6 +203,20 @@ Save `template_index.json` with source snapshot, build recipe, index checksum, l
 For reliable contacts, [CONFOLD2-style modeling](https://doi.org/10.1186/s12859-018-2032-6) is an alternative. Combine contact-derived bounds with SS restraints, generate distance-geometry candidates, examine inconsistent restraints and rebuild before ranking. Save input bounds, violations and surviving models. Report which engine actually generated each candidate.
 
 **Idealized designs without homologs.** Treat regular secondary structure and clean hydrophobic patterning as hypotheses to test against the general assembly branch. Use only information available at prediction time. Infer plausible helix and strand counts, boundaries and loop lengths from sequence. Enumerate a few hundred candidate arrangements if the budget permits, varying strand order, pairing, helix packing and loop connectivity. Favor feasible loops and right-handed β–α–β connections without making every design conform to one topology. Record proposed, feasible and structurally distinct counts. Rank by DFIRE, hydrophobic burial and geometry. Add burial–conservation agreement only with independent evolutionary support. Retain alternatives for the final judge. Never infer a target's design origin from its withheld structure.
+
+##### Region-specific modeling
+
+**Disorder (FM5).** Run the energy-based [IUPred3](https://academic.oup.com/nar/article/49/W1/W297/6287841) predictor and SEG low-complexity screening. Overlay local MSA coverage loss and template gaps on the same query coordinates. Save raw scores, thresholds, interval merging rules and the evidence for each call. A missing homolog or a low-complexity tract alone is insufficient. Mark unresolved disagreements as uncertain. Freeze the disorder mask before candidate selection.
+
+Represent predicted disordered stretches with extended, clash-checked coordinates consistent with chain connectivity and the flanking anchors. Label them as placeholders. Do not force them into a compact core or claim a unique conformation. Retain all required atoms and positions for official scoring. Carry the mask into Stage 5.
+
+**Membranes (FM6).** Use TMHMM 2.0 and [Phobius](https://pubmed.ncbi.nlm.nih.gov/17483518/) for the classical topology screen. Exclude DeepTMHMM from this screen. Save segment boundaries, sidedness, signal-peptide alternatives and disagreements. Flag possible β-barrels separately because a negative helical screen cannot rule them out.
+
+- For eligible membrane homologs, align the relevant domain and transform the [OPM](https://opm.phar.umich.edu/) or [PDBTM](https://pdbtm.unitmp.org/) bilayer center and normal into model coordinates. Record source assembly, transformation, normal sign, thickness and uncertainty. Do not infer cytosolic sidedness from an arbitrary axis sign. Report competing placements if evidence is weak.
+- **Environment-specific DFIRE experiment.** Re-estimate separate lipid-facing and soluble distance potentials from cutoff-eligible PDB structures using OPM orientation and exposure annotations. Distinguish lipid exposure from buried cores and aqueous pores. Define pair assignment, mixed or uncertain environments, binning, reference state, normalization and sparse-count fallback. Save training IDs, counts and versioned tables. Compare with pooled DFIRE on the same held-out membrane and soluble decoys, separated by family. Report ranking changes and failures before claiming an improvement.
+- Check positive-inside consistency where sidedness is known, placement of the hydrophobic belt and each buried polar group in the lipid-facing shell. Require an identified partner, water or pore exposure, or a documented exception for each apparent violation. Flag unresolved violations for reranking. Report biological exceptions to topology preferences.
+
+**Multiple domains (FM7).** Model each supported domain separately and retain alternative boundary models. Dock domains using reliable inter-domain DCA restraints and linker reachability. Exclude couplings plausibly explained by oligomeric contacts or test them as a separate hypothesis. Compare alternative relative orientations and report restraint satisfaction, linker uncertainty and domain-wise confidence. For weakly constrained interfaces, preserve multiple placements even when the benchmark requires one submitted chain. Do not present a well-folded domain as evidence for a rigid global arrangement.
 
 ##### Coevolution and distance restraints
 
@@ -229,7 +257,25 @@ For each applicable class record the evidence, weight, affected positions, viola
 - Global quality is not used to conceal poor local quality.
 - The model reports uncertainty caused by MSA depth, template coverage, alignment ambiguity, disorder, oligomeric state, or database limitations.
 
-**Per-residue confidence (criterion G and FM8).**
+##### Geometry and secondary structure (criterion F)
+
+**Geometry.** Keep any documented protein-specific PB-Valid check as a hard candidate gate. Record its implementation, version, thresholds and failed checks. If unavailable, mark the gate unevaluated. A ligand-only check cannot certify a protein chain. Preserve failed submissions for official scoring.
+
+For all-atom models, require [MolProbity](https://pubmed.ncbi.nlm.nih.gov/20057044/) reports before and after refinement. Record hydrogen preparation, tool version, clashscore (serious clashes per 1,000 atoms), rotamer outlier counts and percentages, and mutually exclusive Ramachandran favored, allowed-only and outlier counts and percentages. Report eligible denominators, excluded residues and residue-level outlier lists. Mark unsupported measures NA for Cα-only or incomplete models and give the reason. A passing gate alone cannot earn full geometry credit. These reporting requirements apply to this workflow even where the general monomer evaluator treats them as optional.
+
+**Three SS comparisons.** Use the [monomer evaluator's DSSP mapping](MONOMER_STRUCTURE_EVALUATION.md) and query indices for all comparisons. Report Q3 (matching states divided by comparable positions), a 3×3 confusion matrix, coverage and exclusions separately for each row. Keep unknown residues out of the denominator and do not convert them to coil.
+
+| Output | Comparison | Availability |
+| --- | --- | --- |
+| `predicted_ss3.vs_model` | Frozen prediction vs DSSP on the candidate | During modeling. Measures internal consistency and may inform the judge. |
+| `predicted_ss3.vs_reference` | Frozen prediction vs DSSP on experimental coordinates | After submission. Measures prediction against observed SS. |
+| `dssp.model_vs_reference` | Candidate DSSP vs experimental DSSP | After submission. Retain the existing structural Q3 independently. |
+
+When the reference is withheld, leave the two reference comparisons pending for the evaluator. When backbone atoms are insufficient, preserve the evaluator's skip reason. Neither reference comparison may enter model selection or confidence features.
+
+##### Per-residue confidence (criterion G and FM8)
+
+Keep one row per input position. For frozen disorder intervals set `status=disordered_placeholder`, leave `predicted_lddt` and `raw_score` NA and record the mask evidence in `missing_reason`. Exclude those rows from structural confidence claims, calibrator fitting, ECE and AUROC. Report masked counts, coverage over all modeled positions and coverage over eligible positions separately. If every residue is masked, require a documented independent review of the mask and report confidence metrics as NA. Unsupported blanket masking triggers the uncertainty cap. The mask never changes official structural score denominators.
 
 1. **Predict before evaluation.** Write `residue_confidence.csv` for each submitted model before opening its reference. Use one row per input position, including unmodeled residues. Include `target_id,model_id,chain_id,query_pos_1based,residue,status,raw_score,predicted_lddt,atom_mode,missing_reason`. Map to model numbering explicitly. Use the range [0,1] for predicted lDDT. Mark unmodeled positions and unavailable estimates as NA with reasons. Report the fraction of modeled positions scored.
 2. **Preserve the evidence.** Save the position-level features and missingness flags keyed to those rows. For a single surviving branch, mark inter-branch disagreement unavailable. Use available signals from inter-branch Cα disagreement in seven-residue windows (FrustrationDossier hot zones), template coverage and identity, local Neff, DCA restraint satisfaction, local VoroMQA and predicted versus model-assigned secondary structure agreement. Document branch alignment, window handling and the feature-to-score rule. Use only inference-time evidence. Explain missing features and avoid treating missing evidence as agreement.
@@ -241,7 +287,7 @@ For each applicable class record the evidence, weight, affected positions, viola
 | Expected calibration error (ECE) | Pool valid residue pairs into ten equal-width predicted-lDDT bins on [0,1], including 1 in the last bin. Sum each nonempty bin's fraction of valid residues times the absolute difference between mean prediction and mean observed lDDT. Publish bin counts and both means. |
 | Residue-level AUROC | Rank residues by predicted lDDT. Define a positive as observed lDDT ≥ 0.70 unless the benchmark preregisters another threshold. Report class counts and NA for a single class. |
 
-For full G credit, include a confidence track for every modeled position, calibration evidence and a concise account of unreliable regions and alternative interpretations. Explicitly uncalibrated results receive partial credit at most. Reference-derived accuracy and confidence predictions must remain separate artifacts.
+For full G credit, include a status for every position, an estimate for each eligible modeled position, applicable calibration evidence and a concise account of unreliable regions and alternative interpretations. Explicitly uncalibrated results receive partial credit at most. Reference-derived accuracy and confidence predictions must remain separate artifacts.
 
 ### Suggested quantitative checks
 
@@ -254,12 +300,12 @@ Use metrics appropriate to the available reference and task setting; do not requ
 ### Failure modes to test
 
 - shallow or taxonomically biased MSA;
-- false-positive template with high identity but wrong domain or oligomeric context;
+- **FM2** — a high-identity template has the wrong domain, assembly or chain context.
 - alignment errors around insertions/deletions;
 - remote homology missed by ordinary sequence search;
-- intrinsically disordered or low-complexity regions treated as folded;
-- membrane proteins modeled without membrane context;
-- domain interfaces or quaternary structure ignored;
+- **FM5** — disordered placeholders receive spurious structural confidence or low complexity alone causes masking.
+- **FM6** — membrane placement conflicts with topology or the lipid-facing environment.
+- **FM7** — uncertain linkers, inter-domain arrangements or oligomeric contacts are treated as fixed monomer geometry.
 - **FM8:** a global score conceals local failures, a global value is copied across residues, or reference-derived accuracy is presented as a prediction;
 - fabricated database hits, citations, or tool outputs;
 - non-reproducible claims caused by undocumented versions or parameters.
