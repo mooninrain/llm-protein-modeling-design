@@ -74,7 +74,9 @@ Required structural metrics include, where available:
 - Cα lDDT;
 - TM-score normalized by reference length;
 - TM-score normalized by prediction length;
-- Cα RMSD and backbone RMSD;
+- Cα RMSD (`rmsd_ca`), available for all valid mapped protein structures;
+- backbone RMSD (`rmsd_backbone`) over the documented `N, CA, C, O` atom set when both structures contain those atoms;
+- full-atom RMSD (`rmsd_all_atom`) over matched heavy atoms when both structures have all-atom coordinates;
 - GDT-TS and GDT-HA;
 - aligned coverage and sequence identity;
 - Top-L, Top-L/2, Top-L/5, and Top-L/10 long-range contact precision;
@@ -127,6 +129,8 @@ The report must not use `0` as a placeholder for missing metrics. For every aggr
 
 If a metric mixes Cα-only and all-atom cases, split the aggregate by `comparison_atom_mode` and show a combined row only when the metric definition is identical across modes. For example, Cα lDDT may be combined; full-atom lDDT and clash counts must not be combined with Cα-only cases.
 
+RMSD fields must remain separate in aggregate statistics. The report must show `rmsd_ca`, `rmsd_backbone`, and `rmsd_all_atom` as different rows, with their atom scope, alignment method, atom-pair denominator, and valid-case count. Never fill `rmsd_all_atom` from `rmsd_ca` or pool them into a generic `rmsd` average.
+
 ## 5. HTML report requirements
 
 The output `benchmark_report.html` must be standalone: CSS, JavaScript, and small plots are embedded or stored under the report directory with relative paths. It must render offline with no CDN dependency.
@@ -173,6 +177,8 @@ lddt_all_atom,lddt_ca,tm_score_ref,tm_score_pred,
 ca_rmsd,backbone_rmsd,gdt_ts,gdt_ha,aligned_coverage,sequence_identity,
 contact_precision_l,contact_precision_l_2,contact_precision_l_5,contact_precision_l_10,
 contact_recall_l_5,
+rmsd_ca,rmsd_backbone,rmsd_all_atom,
+rmsd_ca_aligned_residues,rmsd_backbone_atom_pairs,rmsd_all_atom_atom_pairs,
 clash_count,clash_density_per_1000_heavy_atoms,clash_density_per_100_residues,
 prediction_helix_pct,prediction_strand_pct,prediction_coil_pct,
 reference_helix_pct,reference_strand_pct,reference_coil_pct,
@@ -221,6 +227,9 @@ The LLM-generated report builder must include tests for:
 - correct macro-average and `n_valid` when one case skips clashes and DSSP;
 - no conversion of missing metrics to zero;
 - correct Top-L/k contact aggregation;
+- correct separation and aggregation of Cα RMSD, backbone RMSD, and full-atom RMSD;
+- Cα-only cases having `rmsd_ca` but null `rmsd_backbone` and `rmsd_all_atom` with explicit reasons;
+- full-atom RMSD using matched heavy atoms and reporting its atom-pair denominator;
 - correct average clash count and clash density as separate metrics;
 - prediction/reference Helix/Strand/Coil averages and percentage-point differences;
 - one and only one per-case table row per manifest case;
