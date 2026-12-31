@@ -1,6 +1,6 @@
 # Protein Monomer Structure Prediction: Result Analysis
 
-This document is a coding specification for an LLM. The LLM should implement a reproducible command-line tool that evaluates a predicted monomer structure against a ground-truth/reference structure and produces machine-readable metrics, tables, plots, and PyMOL visualizations.
+This document is a coding specification for an LLM. The LLM should implement a reproducible command-line tool that evaluates a predicted monomer structure against a ground-truth/reference structure and produces machine-readable metrics, tables, plots, and PyMOL visualizations. The tool must support both Cα-only PDB files and all-atom PDB/mmCIF files without silently applying all-atom metrics to Cα-only input.
 
 ## LLM coding task
 
@@ -29,6 +29,16 @@ The implementation must:
 6. generate PyMOL scripts, PNG figures, and an optional `.pse` session;
 7. write `summary.json`, `residue_metrics.csv`, `contact_metrics.csv`, `clashes.csv`, `secondary_structure.csv`, and `run_manifest.json`.
 
+The tool must detect the atom completeness of each input independently and expose it in the report:
+
+| Structure mode | Detection rule | Metrics allowed |
+| --- | --- | --- |
+| `ca_only` | Protein residues contain only one representative Cα atom, with no complete backbone | Cα-based lDDT, TM-score, Cα RMSD, GDT-style scores, residue mapping, contacts, and visualization; no full-atom clash count or standard DSSP |
+| `backbone` | Most mapped residues contain N, Cα, C, and O, but side chains are incomplete | Cα/backbone metrics, contacts, and DSSP if `mkdssp` accepts the structure; no all-heavy-atom clash analysis; report missing side chains |
+| `all_atom` | Mapped residues have the expected heavy-atom content subject to legitimate omissions | Full-atom lDDT, all-atom clash analysis, DSSP, all other metrics, and visualization |
+
+When prediction and reference have different modes, use the most restrictive common metric mode. For example, an `all_atom` reference versus a `ca_only` prediction must be evaluated with Cα-only structural metrics; it must not receive a full-atom lDDT or clash score. The report must contain `comparison_atom_mode`, `prediction_atom_mode`, `reference_atom_mode`, and a list of skipped metrics with reasons.
+
 The code must fail loudly when the two structures cannot be mapped or when a required external executable is missing. It must never silently compare the wrong chains or silently treat missing residues as correctly predicted.
 
 ## Inputs and normalization
@@ -48,6 +58,22 @@ The code must fail loudly when the two structures cannot be mapped or when a req
 - For atom-level lDDT and clash analysis, retain all available heavy atoms and record missing atoms.
 - Normalize insertion codes and residue numbering through an explicit mapping table; never assume PDB residue numbers are contiguous.
 - Record chain ID, residue ID, residue name, atom count, and mapping status in `residue_metrics.csv`.
+- Classify each residue as `ca_only`, `backbone_complete`, `sidechain_partial`, or `all_atom_like`; summarize the classification per input before computing metrics.
+- Do not manufacture missing N, C, O, Cβ, or side-chain atoms by copying coordinates or by adding idealized atoms. If a downstream tool needs completed atoms, that repair must be a separate, explicitly named preprocessing step and all repaired-atom metrics must be labeled as such.
+
+### Cα-only handling
+
+For a Cα-only structure:
+
+- use Cα as the representative atom for all contact calculations, including glycine;
+- calculate Cα lDDT only, and label it `lddt_ca` rather than `lddt_all_atom`;
+- calculate TM-score, aligned Cα RMSD, GDT-style scores, residue mapping, sequence coverage, and contact metrics normally;
+- do not infer side-chain positions, hydrogen bonds, atom clashes, or solvent accessibility from the Cα trace;
+- do not report standard DSSP percentages unless the input actually contains the backbone atoms required by `mkdssp`;
+- do not count Cα–Cα proximity as a heavy-atom clash;
+- use a ribbon/cartoon or Cα trace representation in PyMOL and clearly label the structure as Cα-only.
+
+For a mixed Cα-only/all-atom comparison, the reference may still provide the sequence and its DSSP annotation, but the prediction's secondary-structure composition is `unavailable` unless a separate secondary-structure predictor is explicitly supplied. A coordinate-only approximation must never be called DSSP.
 
 ### Residue correspondence
 
@@ -62,7 +88,13 @@ Use the following order:
 
 ### 1.1 lDDT
 
-Compute global lDDT and per-residue lDDT using a standard implementation, preferably OpenStructure/`ost` or another version-pinned implementation. lDDT is superposition-free and measures whether local interatomic distances in the prediction reproduce those in the reference.
+Compute global and per-residue lDDT using a standard implementation, preferably OpenStructure/`ost` or another version-pinned implementation. lDDT is superposition-free and measures whether local interatomic distances in the prediction reproduce those in the reference.
+
+Select the lDDT atom scope from the common comparison mode:
+
+- `all_atom`: compute the full-atom lDDT when corresponding atoms are available;
+- `backbone`: compute a documented backbone scope, preferably Cα-only for consistency across partial structures;
+- `ca_only`: compute Cα-only lDDT and report that side-chain accuracy was not assessed.
 
 Required outputs:
 
@@ -71,6 +103,7 @@ Required outputs:
 - lDDT-Cα if supported;
 - lDDT at the standard distance-difference thresholds 0.5, 1, 2, and 4 Å when supported;
 - number of evaluated atom pairs and mapped residues;
+- atom scope (`all_atom`, `backbone`, or `ca_only`) and a reason when full-atom lDDT was unavailable;
 - a per-residue plot aligned to sequence position.
 
 Do not substitute pLDDT for lDDT. pLDDT is a prediction confidence estimate; lDDT here is a reference-dependent accuracy metric.
@@ -100,13 +133,15 @@ Implement the following whenever the required inputs are available:
 - secondary-structure agreement (Q3 accuracy and a 3×3 confusion matrix);
 - optional MolProbity-style geometry metrics: bond-length outliers, bond-angle outliers, Ramachandran outliers, rotamer outliers, and all-atom clashscore.
 
+For Cα-only input, omit bond geometry, Ramachandran, rotamer, and all-atom clashscore metrics. Emit them as `null` with a machine-readable reason such as `requires_all_atom_or_backbone_coordinates` rather than returning zero.
+
 Every metric must include its definition, tool/version, input subset, and denominator in `run_manifest.json`.
 
 ## 2. Long-range contact precision
 
 ### Contact definition
 
-For residue pair `(i, j)`, define a contact when the distance between representative Cβ atoms is at most `contact_cutoff` Å; use Cα for glycine. The default cutoff is 8.0 Å.
+For residue pair `(i, j)`, define a contact when the distance between representative atoms is at most `contact_cutoff` Å. Use Cβ except for glycine; for a `ca_only` structure, use Cα for every residue. The default cutoff is 8.0 Å. The selected representative atom must be recorded in `contact_metrics.csv`.
 
 Define a long-range pair as:
 
@@ -145,7 +180,7 @@ Exclude diagonal and duplicate pairs. Handle missing residues by removing those 
 
 ## 3. Non-bonded heavy-atom clash analysis
 
-Compute clashes on the predicted structure using all pairs of non-bonded heavy atoms from different residues, excluding disulfide bridges.
+Compute clashes on the predicted structure using all pairs of non-bonded heavy atoms from different residues, excluding disulfide bridges. This analysis is valid only for `all_atom` input (or an explicitly declared atom-complete subset). For `ca_only` and partial-backbone input, set clash metrics to `null`, write an empty `clashes.csv` with the correct schema, and state `clash_analysis_status = skipped_requires_all_atom`.
 
 ### Clash definition
 
@@ -167,6 +202,8 @@ The implementation must:
 - use a spatial neighbor search rather than an O(N²) loop for large structures;
 - record all clashes, not only the worst one.
 
+Never apply the clash formula to Cα-only coordinates. A Cα trace does not contain the heavy atoms or covalent graph needed to distinguish a real steric clash from a legitimate backbone geometry.
+
 Required outputs:
 
 - total clash-pair count;
@@ -182,7 +219,9 @@ The report must distinguish a geometric clash from a steric contact. A close con
 
 ## 4. DSSP secondary-structure composition
 
-Run `mkdssp` on both normalized structures. DSSP assigns secondary structure from coordinates; it does not predict secondary structure.
+Run `mkdssp` on both normalized structures when the input contains sufficient backbone atoms and the executable accepts the files. DSSP assigns secondary structure from coordinates; it does not predict secondary structure. A Cα-only structure does not contain the hydrogen-bond and backbone geometry required for standard DSSP, so its DSSP result must be `unavailable`, not an inferred percentage.
+
+The implementation must record a status for each structure: `computed`, `failed`, `skipped_ca_only`, or `skipped_incomplete_backbone`. If only one structure has DSSP, report the available composition but do not compute a prediction-vs-reference composition difference or Q3 score.
 
 ### Mapping to three states
 
@@ -213,6 +252,8 @@ Required outputs:
 
 Do not compare percentages if the chain mapping or valid-residue denominator differs without reporting that difference.
 
+For a Cα-only prediction versus an all-atom reference, the output should still include the reference's Helix/Strand/Coil percentages, but prediction percentages and all DSSP agreement metrics must be `null` with an explicit reason. If a separate sequence-to-secondary-structure predictor is provided, it must be reported under a different metric namespace such as `predicted_ss3`, not merged with DSSP.
+
 ## 5. PyMOL visualization
 
 Generate a deterministic PyMOL script and, if PyMOL is installed, execute it in headless mode.
@@ -227,6 +268,13 @@ The visualization must include:
 6. labels or a legend for the color scale;
 7. a saved high-resolution PNG;
 8. a saved `.pse` session containing the loaded structures, selections, views, and styling.
+
+Mode-specific visualization requirements:
+
+- For `all_atom`, show the all-atom model in cartoon plus optional sticks for selected residues and red clash spheres/pairs.
+- For `backbone`, show cartoon and backbone sticks only; do not imply that missing side-chain atoms were evaluated.
+- For `ca_only`, show a Cα trace or cartoon if PyMOL can render it, plus Cα spheres for mapped/unmapped residues. Do not draw clash selections, side-chain contacts, or atom-level lDDT that were not computed.
+- For mixed-mode comparisons, use distinct object names and a legend that states the common comparison mode.
 
 Use PyMOL commands such as `load`, `align` or a precomputed transformation, `show cartoon`, `color`, `distance`, `ray`, `png`, and `save`. The generated script must be runnable without interactive clicks. Save the exact script as `results/pymol/visualize.py` and the session as `results/pymol/analysis.pse` when the executable is available.
 
@@ -271,6 +319,22 @@ results/
 }
 ```
 
+It must also contain these mode and availability fields:
+
+```json
+{
+  "prediction_atom_mode": "ca_only | backbone | all_atom",
+  "reference_atom_mode": "ca_only | backbone | all_atom",
+  "comparison_atom_mode": "ca_only | backbone | all_atom",
+  "metric_availability": {
+    "lddt_all_atom": {"status": "computed | skipped", "reason": null},
+    "clashes": {"status": "computed | skipped", "reason": null},
+    "dssp_prediction": {"status": "computed | skipped", "reason": null},
+    "dssp_reference": {"status": "computed | skipped", "reason": null}
+  }
+}
+```
+
 ## 7. Verification and tests
 
 The LLM-generated implementation must include unit and integration tests for:
@@ -283,6 +347,10 @@ The LLM-generated implementation must include unit and integration tests for:
 - peptide bonds and disulfide bridges being excluded from clash counts;
 - DSSP code-to-three-state mapping;
 - missing residues and insertion codes not corrupting residue mapping;
+- a Cα-only prediction versus an all-atom reference computing Cα-only metrics and skipping clashes/DSSP with explicit reasons;
+- two Cα-only structures computing contacts and Cα structural metrics without fabricating side-chain atoms;
+- a backbone-only structure being distinguished from an all-atom structure;
+- a malformed Cα-only PDB not being silently upgraded to all-atom;
 - a missing external executable producing a clear error;
 - rerunning the same command producing byte-stable CSV/JSON outputs except for timestamps.
 
