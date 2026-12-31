@@ -24,7 +24,7 @@ The benchmark emphasizes:
    - compare models, identify failure modes, and report confidence.
 2. Other tasks: TBD
 
-See [RUBRICS.md](RUBRICS.md) for the evaluation specification.
+See [AGENTIC_FOLDING.md](AGENTIC_FOLDING.md) for the evaluation specification.
 
 ## Database download links
 
