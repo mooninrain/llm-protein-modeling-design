@@ -2,6 +2,8 @@
 
 ## 0. General evaluation principles
 
+The process score applies to project submissions. See [Baseline method](#baseline-method-for-dream-folding-bench) and [Required benchmark suites](#required-benchmark-suites) for the separate structural comparisons.
+
 Each task is evaluated on both the final answer and the quality of the process. A model must not receive full credit for a plausible-looking structure produced without traceable evidence.
 
 ### Scoring scale
@@ -41,7 +43,7 @@ Every submission should preserve, where applicable:
 
 ### Task definition
 
-Given a protein sequence, the model should design and execute a defensible structure-prediction workflow:
+Given a protein sequence, the proposed workflow should design and execute a defensible structure-prediction workflow:
 
 1. extract an MSA from sequence databases;
 2. compare the target against a template database;
@@ -51,13 +53,60 @@ Given a protein sequence, the model should design and execute a defensible struc
 
 The benchmark should include targets with different difficulty levels: close homologs, remote homologs, proteins with weak/no templates, disordered regions, membrane proteins, and multi-domain proteins.
 
-### Permitted sequence databases and tools
+### Baseline method for Dream-Folding-Bench
+
+Use the **open-book, force-field** configuration from [Zheng et al., Dream-Folding-Bench, §§2–4 and Appendix A](https://arxiv.org/html/2612.05675v1) as the primary baseline. Use the closed-book configuration as the database-access control. The [official harness](https://github.com/google-research/dream-folding-bench) evaluates an agent that chooses its own folding algorithm. A fixed homology or threading pipeline would change the experiment.
+
+#### Session protocol
+
+1. **Isolate the target.** Start a fresh offline sandbox for one complete chain. Give the agent its sequence and length without domain boundaries. Permit the agent's language-model calls, terminal, local code and assigned read-only resources. Hide reference coordinates, native scores, scoring code and other sessions. Allow three hours on one physical CPU core with two hardware threads.
+2. **Set resource access.** In open-book sessions, expose PDB entries released strictly before the individual CASP target's release date, UniRef30, BFD and MGnify. Provide HH-suite, MMseqs2 and HMMER via PyHMMER. In closed-book sessions, withhold both database collections and database searches, including cached hits and alignments. In both paper settings, the agent may neither run nor train auxiliary neural networks.
+3. **Inspect and revise.** The agent may render multiple views and a contact map. The main evaluator checks chain continuity, missing atoms, bond geometry, chirality and clashes. It reports OpenMM energy components, local strain and the effect of brief relaxation with Amber ff14SB and GBn2 implicit solvent. These diagnostics assess physical plausibility without revealing native accuracy. Rosetta ref2015 was a separate feedback experiment. Keep it separate from the main baseline.
+4. **Freeze one submission.** The last `model.pdb` on disk at termination or timeout is final. Require one chain numbered 1 through L in input order, including backbone and side-chain heavy atoms for every position, even in predicted disorder. Never select a saved intermediate using reference scores.
+5. **Repeat and report.** Fix agent, harness, reasoning effort, resources and evaluator for a run. For the paper comparison, schedule three runs per setting, each with 53 independent sessions. Retry an infrastructure failure once. Preserve invalid submissions, report completed run counts and give the mean and standard deviation of run means.
+
+#### How agents constructed models
+
+Section 4.5 illustrates two decisions in Claude Fable 5.2 sessions. These examples explain what the agent did and should stay out of the baseline prompt.
+
+- **Template available (T1278).** The agent searched sequence and structure resources, assigned templates by region and built a first model. Testing an alternative alignment, rebuilding a loop with fragments and relaxing the structure moved GDT-TS from 84 to 85. The initial backbone placement accounted for most of the final accuracy.
+- **No usable template (T1274).** The agent inferred contacts from coevolution, arranged Cα positions by annealing and reconstructed a backbone. Revising strand pairing and domain placement increased GDT-TS from 22 to 46. Subsequent local adjustments had little effect. The authors scored these trajectories retrospectively.
+
+#### Comparison with this project's workflow
+
+Keep the published protocol, local baseline runs and proposed workflow in separate result rows. Table 1 reports Claude Fable 5.2 with Claude Code over three runs (GDT-TS and lDDT on 0–100, TM-score on 0–1).
+
+| Published CASP16 result | Mean GDT-TS ± SD | TM-score | All-atom lDDT |
+| --- | ---: | ---: | ---: |
+| Open-book | 56.9 ± 0.2 | 0.65 | 55.2 |
+| Closed-book | 24.1 ± 0.3 | 0.32 | 31.3 |
+
+For local comparisons, run the autonomous open-book baseline and the proposed workflow on both suites with the same agent, time, CPU and eligible structural data. Run the closed-book control on CASP16. Record database snapshots and tool differences. Label changed resources or prompts as adaptations. The project permits **any sequence database release** and small auxiliary networks as described below. The paper's resource bundle describes its original experiment and imposes no sequence date cutoff here.
+
+Apply criteria A–G and the uncertainty cap to the proposed workflow. Compare baselines on structural metrics and completion rates without imposing the project's intermediate artifacts, prescribed search arms or confidence requirements on the baseline agent.
+
+### Required benchmark suites
+
+| Suite | Frozen evaluation population | Primary endpoint |
+| --- | --- | --- |
+| [Dream-Folding-Bench CASP16](https://github.com/google-research/dream-folding-bench/blob/main/docs/rules.md) | Use the official `casp16` split of 53 single-chain targets and 75 official evaluation units. Preserve the seven safety exclusions from the initial 60 candidates. | Mean GDT-TS across 75 units per run |
+| [FoldBench protein monomers](https://github.com/BEAM-Labs/FoldBench/blob/97ce797e7ad8bd44835392d6f0b4fea5557453b6/targets/monomer_protein.csv) | Use all 334 unique `(pdb_id, chain_id)` rows in the pinned table, preserving assembly suffixes. Exclude interfaces and nucleic acids. | Mean chain lDDT with the [FoldBench v1.1 evaluator](https://github.com/BEAM-Labs/FoldBench#evaluation) |
+
+**Dream-Folding-Bench scoring.** Submit once per chain. After freezing the submission, use the official residue maps to extract each evaluation unit from that same file. For GDT-TS, independently superpose at 1, 2, 4 and 8 Å and average the four percentages of Cα positions within tolerance. Assign zero to all affected units of a missing or invalid submission. Sum unit scores and divide by 75, even when some targets fail. Report TM-score and all-atom lDDT alongside GDT-TS. Keep raw missingness and the official zero-penalty scores in separate fields.
+
+**Template analysis (§4.2).** For the paper's secondary analysis, search whole chains against the target-specific pre-release PDB with MMseqs2 sensitivity 7.5, align all candidates and retain E-values ≤ 0.001. Rank by identity times target coverage, using the aligned span on the query divided by its length. At ≥60% coverage classify identity ≥40% as close (4 targets) and lower identity as remote (11). Coverage from 10% to below 60% is partial (16). Lower coverage or no hit is no template (22). Average units within a target first, then average targets equally within each stratum. Keep these diagnostic means separate from the 75-unit headline score. Never expose these annotations to closed-book sessions.
+
+**FoldBench scoring.** The upstream README lists 330 protein monomers. The pinned CSV contains 334 distinct rows and defines this project's denominator. Use the specified reference chain and the official evaluator with OpenStructure 2.8.0. Report scored count, missing and failed counts, and mean over valid chain scores with its scale. Preserve unavailable metrics as NA. The project's structural cutoff remains 2022-09-28. FoldBench's 2023-01-13 homology reference date describes dataset construction. Applying the Dream-Folding-Bench session protocol here is a project extension.
+
+**Reporting.** Maintain a separate [benchmark manifest](BENCHMARK_REPORT_RUBRICS.md) per suite, method, access setting and replicate. Record source revision, target and sequence checksum, structural cutoff, run configuration and submission status. Keep the CASP unit mapping separate from the session manifest. Use the [monomer evaluator](MONOMER_STRUCTURE_EVALUATION.md) for supplementary lDDT, TM-score and GDT-TS. Report paired differences on matched cases with denominators and failures. Never pool the two suites or use either test set to fit confidence calibration.
+
+### Permitted sequence databases and tools for the proposed workflow
 
 All protein sequence databases documented as used to train state-of-the-art AlphaFold-like models are eligible, including those used to generate training MSAs. This permission extends to new releases and future models without a rubric amendment. Databases used for inference-time MSA generation are also eligible. The examples below are non-exhaustive. A run need not search every database.
 
 **Protein sequence databases have no date cutoff.** Any release, including the latest, may be used for sequence searches, MSA generation and sequence-derived profiles. This applies even when a benchmark sets a structural template cutoff. Record the releases and access dates for reproducibility.
 
-**Structural templates only.** For the low-homology benchmark, use PDB structures and coordinate versions publicly released by 2022-09-28. Check public release dates rather than deposition dates. Apply this restriction to every structural template, including cluster members and expansion hits. A later index rebuild is permitted if the eligible structural inputs are auditable. Record release dates, checksums and exclusions. Exclude unverifiable templates and report gaps. Other benchmarks use their declared structural cutoff.
+**Structural templates only.** For the FoldBench protein monomer set, use PDB structures and coordinate versions publicly released by 2022-09-28. Check public release dates rather than deposition dates. Apply this restriction to every structural template, including cluster members and expansion hits. A later index rebuild is permitted if the eligible structural inputs are auditable. Record release dates, checksums and exclusions. Exclude unverifiable templates and report gaps. For Dream-Folding-Bench CASP16, apply the same checks using structures released strictly before each target's own release date.
 
 For each source, identify the release, cite its documentation or model paper, and state its role when known (training corpus, training MSA generation, or inference search). An inference script alone does not establish training use. Respect the benchmark's split and target exclusions, data licenses, and query privacy rules. Sequence access does not grant access to withheld structures or labels.
 
@@ -77,10 +126,12 @@ Record the tool version, enabled components, and how the outputs affected decisi
 
 ### Rubric
 
+The following criteria score the proposed workflow. The baseline comparison uses the suite-specific metrics above.
+
 | Criterion | Weight | What full credit requires |
 | --- | ---: | --- |
 | A. Problem setup and sequence integrity | 10% | Correctly parses the sequence, removes/flags invalid residues, records length and checksum, and identifies relevant biological context without inventing annotations. |
-| B. MSA extraction | 20% | Meets all four Stage 1 checks, including the paired environmental search comparison for the low-homology benchmark. |
+| B. MSA extraction | 20% | Meets all four Stage 1 checks, including the paired environmental search comparison for the FoldBench protein monomer set. |
 | C. Template search and comparison | 15% | Audits primary index coverage against the cutoff under Stage 2, compares coverage, identity, similarity, alignment quality, resolution/experimental quality, domain boundaries, and biological relevance; distinguishes a real template hit from a weak resemblance. |
 | D. Homology modeling | 20% | Produces a traceable MODELLER-/SWISS-MODEL-style model with explicit target-template alignment, model-selection rationale, restraints or modeling assumptions, and per-region confidence; handles insertions, deletions, and unresolved regions explicitly. |
 | E. Threading modeling | 15% | Uses a threading/fold-recognition strategy appropriate for remote homology; explains the ranking and alignment; builds or specifies a model; reports where threading adds evidence beyond ordinary template search. |
@@ -94,9 +145,9 @@ Record the tool version, enabled components, and how the outputs affected decisi
 1. **Document the search.** Save the query checksum, database releases, tool versions, commands or service settings, and raw hits or alignment. Distinguish a completed search with zero hits from an unavailable database or a failed job. Mark undisclosed service versions as unknown.
 2. **Verify the alignment.** Save the final MSA with the query exactly once. Check that the ungapped query matches the input and that alignment columns map back to query residues. Report filtering and deduplication, including overlap across sources where measurable.
 3. **Measure useful support.** Report raw and retained depth, redundancy, effective sequence count (with its weighting rule), and per-residue or per-domain coverage. Identify weakly supported regions even in a deep MSA.
-4. **Respond to weak evidence.** For the low-homology benchmark use the mandatory comparison below. For other benchmarks, if support is adequate, justify stopping with the measurements above. If coverage is patchy or hits are redundant or suspect, compare a complementary search (for example, ColabFoldDB after a curated-only search) or explain why it would be infeasible or uninformative. Report what changed and how that affects downstream confidence.
+4. **Respond to weak evidence.** For the FoldBench protein monomer set use the mandatory comparison below. For other benchmarks, if support is adequate, justify stopping with the measurements above. If coverage is patchy or hits are redundant or suspect, compare a complementary search (for example, ColabFoldDB after a curated-only search) or explain why it would be infeasible or uninformative. Report what changed and how that affects downstream confidence.
 
-**Check 4 for the low-homology benchmark.** Run a paired comparison on every target, even when the baseline looks adequate.
+**Check 4 for the FoldBench protein monomer set.** Run a paired comparison on every target, even when the baseline looks adequate.
 
 | Arm | Required search |
 | --- | --- |
@@ -118,7 +169,7 @@ For this benchmark, check 4 requires both completed arms. A completed search wit
 - The selected template covers the modeled region and has a defensible structural/biological context.
 - Weak, conflicting, or domain-incompatible templates are retained in the audit trail.
 
-**Primary index for the low-homology benchmark.** Prefer an HHsearch profile database built from the full eligible PDB chain whitelist through the cutoff (approximately 191,000 entries before chain-level filtering, subject to manifest verification). Include all eligible chains in the build inventory and document clustering, representatives and exclusions. If rebuilding is infeasible, use PDB70 `220313` or a newer verified pre-cutoff snapshot. Match the engine to the distribution: the [Unity ColabFold collection](https://docs.unity.rc.umass.edu/documentation/datasets/bio/) lists an MMseqs2 build. HHsearch requires HH-suite profiles.
+**Primary index for the FoldBench protein monomer set.** Prefer an HHsearch profile database built from the full eligible PDB chain whitelist through the cutoff (approximately 191,000 entries before chain-level filtering, subject to manifest verification). Include all eligible chains in the build inventory and document clustering, representatives and exclusions. If rebuilding is infeasible, use PDB70 `220313` or a newer verified pre-cutoff snapshot. Match the engine to the distribution: the [Unity ColabFold collection](https://docs.unity.rc.umass.edu/documentation/datasets/bio/) lists an MMseqs2 build. HHsearch requires HH-suite profiles.
 
 Save `template_index.json` with source snapshot, build recipe, index checksum, latest represented public release, eligible and represented entry/chain counts, and missing date ranges. Distinguish cluster members from directly searchable profiles. For a fallback, quantify the remaining gap through September 28 and search eligible missing chains separately where possible. Retain the hit source, release date, alignment, rank and selection or rejection reason. A `pdb70_200916` primary search with only post-hit cluster expansion does not meet criterion C for full credit.
 
