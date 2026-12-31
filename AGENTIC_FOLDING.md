@@ -36,6 +36,7 @@ For each proposed-workflow target and replicate, write `evidence_manifest.json` 
 | `alignments` | Alignment files used for each model or region, linked to hit IDs, query positions and template chains. |
 | `models` | Candidate and submitted coordinates, model IDs, selected ID, parameters, seeds, route decisions, restraints, sampling logs, score components and selection rationale. |
 | `validation` | Region annotations, predicted SS, geometry reports, membrane and domain checks, `residue_confidence.csv` and calibration metadata. Link the evaluator's `run_manifest.json` and reference-based outputs separately after scoring. |
+| `agent_policy` | Frozen policy hash, template-field hash, branch hypotheses, retrieved case IDs, operator and stopping logs, costs, restraint records and `failure_audit.tsv`. |
 | `error_analysis` | Failed steps, unresolved conflicts, alternative folds or domain placements, confidence limits and likely sources of error. |
 
 Freeze the prediction-side manifest before reference access. The evaluator adds a separate supplement keyed by the frozen manifest digest. Validate paths, checksums, sequence length, residue indices and model-to-hit links. Reconcile hit totals against raw search outputs. Log service truncation explicitly. Missing or inconsistent evidence prevents full credit for the affected check.
@@ -90,6 +91,8 @@ Apply criteria A–G and the uncertainty cap to the proposed workflow. Compare b
 
 ### Required benchmark suites
 
+Both suites are reserved for final testing. See [Agent evolution and heuristic learning](#agent-evolution-and-heuristic-learning) for the separate development population and release criteria.
+
 | Suite | Frozen evaluation population | Primary endpoint |
 | --- | --- | --- |
 | [Dream-Folding-Bench CASP16](https://github.com/google-research/dream-folding-bench/blob/main/docs/rules.md) | Use the official `casp16` split of 53 single-chain targets and 75 official evaluation units. Preserve the seven safety exclusions from the initial 60 candidates. | Mean GDT-TS across 75 units per run |
@@ -102,6 +105,76 @@ Apply criteria A–G and the uncertainty cap to the proposed workflow. Compare b
 **FoldBench scoring.** The upstream README lists 330 protein monomers. The pinned CSV contains 334 distinct rows and defines this project's denominator. Use the specified reference chain and the official evaluator with OpenStructure 2.8.0. Report scored count, missing and failed counts, and mean over valid chain scores with its scale. Preserve unavailable metrics as NA. The project's structural cutoff remains 2022-09-28. FoldBench's 2023-01-13 homology reference date describes dataset construction. Applying the Dream-Folding-Bench session protocol here is a project extension.
 
 **Reporting.** Maintain a separate [benchmark manifest](BENCHMARK_REPORT_RUBRICS.md) per suite, method, access setting and replicate. Record source revision, target and sequence checksum, structural cutoff, run configuration and submission status. Keep the CASP unit mapping separate from the session manifest. Use the [monomer evaluator](MONOMER_STRUCTURE_EVALUATION.md) for supplementary lDDT, TM-score and GDT-TS. Report paired differences on matched cases with denominators and failures. Never pool the two suites or use either test set to fit confidence calibration.
+
+### Agent evolution and heuristic learning
+
+Score the **learning procedure once per agent release** using the rubric below. Continue to score individual folds with A–G. The autonomous Dream-Folding-Bench baseline receives no evolved prompts or case memory.
+
+#### Development population and budget
+
+Use a **144-monomer development panel** drawn from the protein monomers in the standard [AlphaFold 3 PDB training population](https://pmc.ncbi.nlm.nih.gov/articles/PMC11168924/). The standard structural cutoff is 2021-09-30. Require a source manifest and chain-level membership evidence for a verified AF3 subset. If only public PDB metadata are available, reproduce the documented eligibility filters and label the panel `af3_cutoff_matched_proxy`. A release date alone cannot establish actual training membership. These sample sizes and selection rules are project choices.
+
+1. Freeze the two test manifests first. Select experimental single-protein-chain biological assemblies with unambiguous sequence mapping. Remove duplicates, test entries and test-related families from development. Group chains by connected components at ≥30% sequence identity over ≥80% of the shorter chain, merging known shared homologous families. Keep whole groups together. Apply the same exclusions to external judge audits. Only the split curator may use test identities for decontamination.
+2. Withhold all panel coordinates from agents and structural resource builds. For each development case, restrict structural evidence to public releases strictly before that case's first release. Remove self hits, alternate assemblies and identical-chain copies. Isolate labels in the evaluator. Protein sequence databases retain **no date cutoff**. Record all resource versions.
+3. Assign regimes using the frozen search described below. R1 has a hit with ≥40% identity and ≥60% query coverage. R2 has a credible remote or partial match but no R1 hit. R3 has no credible match covering ≥10% of the query. Freeze credibility filters before sampling. A failed search is unclassified. Within each regime, diversify length, domain count, SS class, membrane status and predicted disorder. Select one representative per group by seeded stratified sampling (seed 42). Log exclusions, replacements and any shortfall in `evolution_split.csv`. Never fill shortages from a test suite.
+
+| Partition | Per regime | Total | Permitted use |
+| --- | ---: | ---: | --- |
+| Learning | 32 | 96 | Four batches of 24, eight per regime. Learn operator values, revise prompts and fit stopping and calibration models. |
+| Selection | 8 | 24 | Compare the incumbent and one nominated challenger at matched cost. Choose once. No fitting or retrieval from these cases. |
+| Blind development audit | 8 | 24 | Evaluate the frozen winner and original policy once on paired cases. Release labels only after both sets of submissions are sealed. No further tuning. |
+
+Only the 96 learning cases may supply fitted parameters, including confidence calibration. References elsewhere to development fitting or ablations mean family-grouped folds inside these 96 cases. Keep selection and blind audit cases out of these folds.
+
+The first ten learning cases form `pilot10` for timing and logging checks. Count them once. This design gives four update cycles and independent checks while limiting the plan to **192 target-runs** (96 + 2 × 24 + 2 × 24). At the supplied estimate of $1.80–$2.50 per target-run, budget **$345.60–$480** for development agent calls. Include branch calls, prompt rewrites, exploration and retries in the cap. Track compute, storage, external decoy scoring and final tests separately. Reforecast after the pilot and reduce discretionary branches first. Report realized costs, completed counts and uncertainty. Eight cases per regime in each holdout give only exploratory subgroup estimates.
+
+#### What can change between batches
+
+**Lock the template field first.** Before launching any branch, run a deterministic exhaustive search over the eligible template inventory using a fixed engine, versions, parameters and tie-break order. Save all hits, mappings, filters and the template-derived TC-lDDT comparison field with a content hash in `template_field.json`. Give every branch and judge the same read-only field. Log uncovered positions as missing and disable this term when unsupported. A failed build invalidates that comparison. Never construct or extend the field from Gen-1 pools, branch discoveries or native coordinates.
+
+**Learn operator values.** Snapshot length, Neff/L, best template identity and coverage, predicted domain count, SS fractions, disorder fraction, membrane flag, cysteine density and repeat flag before modeling. Preserve missingness. For each attempted register shift, loop graft, rethread, MTCR-v10, crossover, domain docking or multibasin search, write an `operator_events.jsonl` record with case, batch, regime, branch, versioned operator, parent and child IDs, selection probability or deterministic decision, cost, seed, failure status and judge components. Define each operator in the run registry. Record unavailable implementations explicitly.
+
+- Compare child and parent using the same judge version and residue mapping. Store Δjudge immediately. After learning candidates are sealed, the evaluator joins Δtrue all-atom lDDT on [0,1]. Keep failed attempts and negative changes. Separate observed paired gains from causal claims.
+- At each batch boundary index completed learning cases only. Retrieve the five nearest distinct cases by default. Use a fixed mixed-feature distance, standardizing continuous features on past learning data and using mismatch indicators for categorical features. Exclude the query family and log distances, feature weights and missing-data handling. With sparse neighbors, shrink toward the regime or global learning estimate. Cold starts use the original policy.
+- Prime each branch with operator, support count, median ΔlDDT, spread, median Δjudge, failure rate and cost from those neighbors. Include case IDs for audit. Never invent gains or retrieve native structures. Subsequent batches may use earlier learning outcomes. Selection, audit and test queries have read-only access to the frozen learning index.
+
+**Allocate work adaptively.** Start with one branch per target. Reserve that minimum for all remaining cases before spending on additional branches. Use contextual UCB or Thompson sampling to rank feasible operators by expected lDDT gain per unit cost and uncertainty. Log exploration, remaining budget and rejected actions. One branch may suffice for R1. Permit up to ten for R3 only within the batch budget and per-session time and CPU limits. Ten is a ceiling, not an entitlement. Fix test allocations from pre-answer features and the frozen policy, with no cross-target feedback.
+
+**Learn when to stop.** Fit logistic regression or a shallow tree on learning-only judge margin, inter-branch disagreement, Neff and coverage. Use explicit missing flags after a single branch. Define success as a Gen-2 judge-selected improvement over the Gen-1 selection of at least 0.01 true lDDT at matched evaluation coverage. Fund randomized continuations on a logged subset of likely stops to measure missed gains. Untried continuations have unknown outcomes. Use family-grouped out-of-fold estimates to set the decision threshold. Report missed improvements, saved cost and accuracy versus always continuing.
+
+**Evolve b0–b3 as text.** After each learning batch, each persona drafts one revision from its own failure dossier, including unsuccessful actions and counterexamples. Keep scoring code and resource permissions fixed. Compare parent and revision on fresh matched learning cases within the next batch budget. Compare paired judge-selected true lDDT at equal cost within each regime. Keep the parent when evidence is sparse or tied. Track per-regime winners, prompt hashes, diffs and reversions in `prompt_lineage.jsonl`. Unvalidated final rewrites cannot be promoted. Nominate one complete policy for selection. Report comparisons to fixed prompts, uniform allocation and fixed stopping using matched learning trials or explicitly labeled offline replay with coverage limits.
+
+#### Branch proposals and evidence audit
+
+Each active branch commits two or three falsifiable hypotheses before construction. State the proposed topology, residue-indexed contacts, SS assignments and observations that would reject each hypothesis. Build every proposed candidate within the branch allocation. Log failures and timeouts. Let the independent judge rank candidates without seeing branch identity, self-ratings or experimental coordinates.
+
+For each annotation-derived restraint, record database, release, accession, matched query positions, alignment or pattern evidence, geometric interpretation, uncertainty and a violation test in `restraints.tsv`. Check PROSITE patterns, Pfam HMM intervals, eligible M-CSA annotations, metal-binding motifs, Rossmann-like GxGxxG and P-loop GxxxxGKT/S matches. Treat patterns as hypotheses requiring corroboration. Use structure-derived annotations only from eligible homologs under the applicable structural cutoff. For inferred disulfides or other predictions without a database hit, record the source sequence accession, predictor version and residue pair, without inventing a database accession. For a proposed metal site, for example, record the candidate coordinating atoms, shared center, allowed distance ranges and support for the coordination geometry. Require explicit atoms, distance or angle bounds and provenance for any geometric restraint. Compare supported restraints against an unrestrained control on learning cases. Report local lDDT and global TM-score changes separately. A larger local gain is a hypothesis.
+
+Before submission, run FM1–FM10 in the order listed under [Failure modes to test](#failure-modes-to-test). Write all ten rows to `failure_audit.tsv` with status (pass, fail, unknown or inapplicable), evidence path and row or residue range, justification, corrective action and residual uncertainty. A missing check cannot pass. Link the checklist and affected conclusions to F and G. Fabricated evidence still triggers the hard-failure cap.
+
+#### Independent judge validation
+
+1. **Validate ranking.** Use documented pre-cutoff, family-disjoint 3DRobot, historical CASP and I-TASSER decoy sets where eligible. Check both native and decoy provenance. Report excluded sets and reasons. Keep external decoys for locked validation only. Use the 2021-09-30 development cutoff for external structural audits. Repeat the analysis on `pilot10` and development pools, clearly separating in-sample diagnostics and blind results.
+2. **Measure selection quality per target.** Report Spearman correlation between judge and true lDDT, assigning average ranks to ties. Mark constant ranks or insufficient candidates NA. Define top-1 enrichment as the fraction of judge winners in their pool's true top decile divided by the mean random-hit probability for those same pools. Use the top ceil(N/10) candidates, include boundary ties and use the actual qualifying fraction as the random probability. Report pool sizes and tie rules. Oracle regret equals max true lDDT in the pool minus true lDDT of the judge winner. Report macro means, paired uncertainty by family and valid counts.
+3. **Separate sampling and ranking.** On development data report selected, random and oracle scores at fixed N, including five when available. Fix the five by a prespecified generation order before scoring and report short pools. Label any best-of-five diagnostic as an oracle comparison (see [BioEmu2, §4.8](https://arxiv.org/abs/2611.27924)). Never submit an oracle pick or use test references to select a model.
+4. **Detect proxy exploitation.** Keep direct DFIRE and HB_SAT judge weights at zero. Generation may still use them. Rotate the primary signal across learning rounds among VoroMQA, MolProbity geometry, SASA–conservation agreement and contact-order plausibility on a prespecified schedule. Rescore matched pools under a fixed anchor judge for longitudinal comparisons. Inspect Δjudge versus Δtrue lDDT, leave-one-term-out rankings and term dominance by regime. Reserve a Frag9 audit library built from a family-disjoint half of eligible SCOPe for post-hoc evaluation only. Withhold this term from prompts, rewards, selection and stopping. Release it after freeze and disclose overlap or unavailable coverage. Freeze one production judge before selection.
+
+#### Release gate and scoring
+
+Archive `policy_release.json` with hashes of split manifests, prompt lineage, case index, operator registry, feature transforms, reward definitions, budget policy, stopping model, confidence calibrator, judge and template-field builder. Seal both policies before selection and identify the winner by hash without refitting. Predeclare the selection rule. Prefer higher paired mean judge-selected true lDDT at equal budget, counting invalid development submissions as zero and breaking ties in favor of the incumbent. Publish the blind audit even if performance falls.
+
+**Dream-Folding-Bench CASP16 and FoldBench protein monomers are test-only.** Run the sealed release under [the two suite protocols](#required-benchmark-suites). Permit within-target reasoning and reference-free stopping. Forbid updates to memory, prompts, judge weights, thresholds or calibration across test cases. Do not return test failures to learning dossiers. If any test feedback affected development, disclose the exposure and label affected results exploratory. Preserve official metrics and denominators.
+
+| Release criterion | Weight | Evidence for full credit |
+| --- | ---: | --- |
+| Population and isolation | 20% | Verified provenance or clearly identified proxy, reproducible family splits, cutoff checks and test exclusion. |
+| Operator learning | 20% | Pre-answer features, signed paired gains, negative results, retrieval traces and cold-start behavior. |
+| Budget and stopping | 15% | Cost ledger, exploration logs, missed-gain estimates and matched static controls. |
+| Prompt evolution and hypotheses | 15% | Versioned b0–b3 trials, promotion decisions, built alternatives and accession-backed restraints. |
+| Judge reliability | 20% | Pre-branch field hashes, independent decoys, ranking and regret metrics, drift checks and hidden audit term. |
+| Reproducibility and audit | 10% | Sealed release, blind results, ten evidence-linked checks per target and disclosed deviations. |
+
+Use the 0–4 scale above and report the weighted mean separately from A–G and structural accuracy. Test-label leakage, fabricated outcomes or reference-driven submission selection invalidates a confirmatory evaluation regardless of the score.
 
 ### Permitted sequence databases and tools for the proposed workflow
 
@@ -247,7 +320,7 @@ Retain the threading ranking, alignment confidence and competing folds. Compare 
 
 For each applicable class record the evidence, weight, affected positions, violations and effect on ranking. Mark unavailable evidence explicitly. Never reward an unsupported restraint simply because the model satisfies it.
 
-**Final judge and ablations.** Freeze the reference-free ranking rule on development targets. Save the candidate pool, score components, selected ID, runner-up and rationale. For criterion F, show per-target validation before and after refinement. Run the component comparisons above on a prespecified development panel under equal budgets, recording skipped comparisons and reasons. Keep these experiments outside timed benchmark sessions. After freezing submissions, report selected-model accuracy separately from retrospective best-of-pool accuracy to distinguish sampling from selection failures.
+**Final judge and ablations.** Freeze the reference-free ranking rule on the learning partition before selection. Save the candidate pool, score components, selected ID, runner-up and rationale. For criterion F, show per-target validation before and after refinement. Run the component comparisons above on a prespecified development panel under equal budgets, recording skipped comparisons and reasons. Keep these experiments outside timed benchmark sessions. On learning and development audit cases only, report selected-model accuracy separately from retrospective best-of-pool accuracy to distinguish sampling from selection failures.
 
 **Expectation for difficult orphans.** A move from 0.30 to 0.40–0.50 would still leave a 0.35–0.45 gap to 0.85. These are illustrative planning values, with no metric or measured gain established. Name the metric, scale, target subset and baseline before testing this hypothesis. Report paired changes and uncertainty separately for each suite. These values are neither passing thresholds nor published benchmark results.
 
@@ -299,16 +372,16 @@ Use metrics appropriate to the available reference and task setting; do not requ
 
 ### Failure modes to test
 
-- shallow or taxonomically biased MSA;
+- **FM1** — shallow or taxonomically biased MSA.
 - **FM2** — a high-identity template has the wrong domain, assembly or chain context.
-- alignment errors around insertions/deletions;
-- remote homology missed by ordinary sequence search;
+- **FM3** — alignment errors around insertions/deletions.
+- **FM4** — remote homology missed by ordinary sequence search.
 - **FM5** — disordered placeholders receive spurious structural confidence or low complexity alone causes masking.
 - **FM6** — membrane placement conflicts with topology or the lipid-facing environment.
 - **FM7** — uncertain linkers, inter-domain arrangements or oligomeric contacts are treated as fixed monomer geometry.
-- **FM8:** a global score conceals local failures, a global value is copied across residues, or reference-derived accuracy is presented as a prediction;
-- fabricated database hits, citations, or tool outputs;
-- non-reproducible claims caused by undocumented versions or parameters.
+- **FM8** — a global score conceals local failures, a global value is copied across residues, or reference-derived accuracy is presented as a prediction.
+- **FM9** — fabricated database hits, citations, or tool outputs.
+- **FM10** — non-reproducible claims caused by undocumented versions or parameters.
 
 ---
 
@@ -332,7 +405,7 @@ Each future track should define: task inputs, allowed tools, leakage policy, req
 ## 3. Benchmark governance
 
 - Keep a versioned manifest of targets and splits.
-- Separate public development targets from private evaluation targets.
+- Keep learning, selection, blind audit and test targets separate even when the structures are publicly accessible.
 - Record all external database versions and search dates.
 - Report aggregate scores together with per-target and per-failure-mode breakdowns.
 - Include a reproducibility check by rerunning a sample of submissions from clean environments.
