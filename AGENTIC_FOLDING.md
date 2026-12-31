@@ -385,24 +385,7 @@ Use metrics appropriate to the available reference and task setting; do not requ
 
 ---
 
-## 2. Other tasks — TBD
-
-Candidate tracks for later rubric design:
-
-- protein sequence design and inverse folding;
-- mutation-effect prediction and stability optimization;
-- protein–protein docking and interface design;
-- protein–ligand or protein–nucleic-acid interaction modeling;
-- enzyme active-site and function design;
-- multimer and complex assembly prediction;
-- structure-conditioned sequence generation;
-- experimental design and active-learning loop planning;
-- literature/database evidence synthesis;
-- tool-use planning, debugging, and self-correction.
-
-Each future track should define: task inputs, allowed tools, leakage policy, required artifacts, weighted criteria, quantitative checks, hard failures, and a small difficulty-stratified test set.
-
-## 3. Benchmark governance
+## 2. Benchmark governance
 
 - Keep a versioned manifest of targets and splits.
 - Keep learning, selection, blind audit and test targets separate even when the structures are publicly accessible.
