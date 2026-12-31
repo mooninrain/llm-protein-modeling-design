@@ -1,67 +1,3 @@
-# Benchmark-level Rubrics and Automatic HTML Reporting
-
-This document is a coding specification for an LLM. Given the result directories produced by [`MONOMER_STRUCTURE_EVALUATION.md`](MONOMER_STRUCTURE_EVALUATION.md), the LLM must implement a benchmark aggregator that evaluates an entire test set and automatically writes a self-contained HTML report.
-
-## LLM coding task
-
-Write a package and CLI named `build_structure_benchmark_report`:
-
-```bash
-python -m build_structure_benchmark_report \
-  --manifest benchmark_manifest.csv \
-  --results-root results/ \
-  --outdir benchmark_report/
-```
-
-The implementation must:
-
-1. load every case's `summary.json` and supporting CSV files;
-2. validate case IDs, target IDs, prediction/reference paths, and evaluation status;
-3. compute aggregate benchmark statistics;
-4. preserve per-case values and denominators;
-5. generate a self-contained `benchmark_report.html`;
-6. write machine-readable `benchmark_summary.json` and `per_case_metrics.csv`;
-7. include warnings for missing, skipped, failed, or incomparable metrics;
-8. never convert unavailable metrics to zero.
-
-## 1. Benchmark manifest
-
-The minimum manifest columns are:
-
-```text
-case_id,target_id,prediction_path,reference_path,result_dir,split
-```
-
-Optional columns include:
-
-```text
-method,model_name,seed,sequence_length,expected_atom_mode,notes
-```
-
-Each `case_id` must be unique. The aggregator must stop on duplicate IDs unless an explicit `--allow-duplicates` option is provided, in which case duplicate handling must be visible in the report.
-
-## 2. Benchmark-level rubric
-
-Score each criterion from 0 to 4 using the same interpretation as the structure-level rubric:
-
-| Criterion | Weight | Full-credit requirement |
-| --- | ---: | --- |
-| A. Case ingestion and validation | 15% | Loads all manifest cases, validates paths and schemas, detects duplicate/missing cases, and reports case-level status without silently dropping data. |
-| B. Metric aggregation correctness | 25% | Correctly aggregates all available structure, contact, clash, and secondary-structure metrics with explicit denominators, valid-case counts, and missingness handling. |
-| C. Combined summary table | 15% | Presents average metrics, clash counts/densities, and Helix/Strand/Coil percentages together in one clear benchmark summary. |
-| D. Per-case data sheet | 15% | Provides one sortable/filterable row per case with all requested metrics, modes, status fields, and links to case artifacts. |
-| E. HTML report quality | 15% | Produces a readable, self-contained HTML report with summary cards, tables, plots, warnings, and no required external network resources. |
-| F. Reproducibility and auditability | 10% | Records command, timestamp, input manifest checksum, source result checksums, software versions, and aggregation policy. |
-| G. Failure handling | 5% | Clearly distinguishes `computed`, `missing`, `skipped`, `failed`, and `not_comparable`; one bad case does not corrupt valid-case summaries. |
-
-## 3. Aggregate metrics
-
-### 3.1 Required average metrics
-
-For each metric, report:
-
-- arithmetic macro-average across valid cases;
-- standard deviation;
 - median;
 - minimum and maximum;
 - number of valid cases `n_valid`;
@@ -74,6 +10,7 @@ Required structural metrics include, where available:
 - Cα lDDT;
 - TM-score normalized by reference length;
 - TM-score normalized by prediction length;
+- GDT-TS as a core global structure score alongside lDDT and TM-score;
 - Cα RMSD (`rmsd_ca`), available for all valid mapped protein structures;
 - backbone RMSD (`rmsd_backbone`) over the documented `N, CA, C, O` atom set when both structures contain those atoms;
 - full-atom RMSD (`rmsd_all_atom`) over matched heavy atoms when both structures have all-atom coordinates;
@@ -167,6 +104,8 @@ metric,subset_or_mode,mean,std,median,min,max,n_total,n_valid,n_missing,n_skippe
 
 The table must include the average structural metrics, contact metrics, clash metrics, and Helix/Strand/Coil percentages in the same report section. Use human-readable metric names but retain a stable machine-readable key in the HTML data attributes.
 
+The core structural-score block must display lDDT, TM-score, and GDT-TS together, with their valid-case counts and aggregation denominators. GDT-HA may appear as an additional row but must not replace GDT-TS.
+
 Recommended visual summaries:
 
 - metric distribution plots for lDDT and TM-score;
@@ -185,36 +124,15 @@ prediction_atom_mode,reference_atom_mode,comparison_atom_mode,
 lddt_all_atom,lddt_ca,tm_score_ref,tm_score_pred,
 ca_rmsd,backbone_rmsd,gdt_ts,gdt_ha,aligned_coverage,sequence_identity,
 selected_template_coverage_pct,union_template_coverage_pct,template_count_used,
-template_uncovered_residues,
-contact_precision_l,contact_precision_l_2,contact_precision_l_5,contact_precision_l_10,
-contact_recall_l_5,
-rmsd_ca,rmsd_backbone,rmsd_all_atom,
-rmsd_ca_aligned_residues,rmsd_backbone_atom_pairs,rmsd_all_atom_atom_pairs,
-clash_count,clash_density_per_1000_heavy_atoms,clash_density_per_100_residues,
-prediction_helix_pct,prediction_strand_pct,prediction_coil_pct,
-reference_helix_pct,reference_strand_pct,reference_coil_pct,
-helix_abs_diff_pct, strand_abs_diff_pct, coil_abs_diff_pct,
-q3_accuracy,analysis_status,warnings
-```
-
-Use `NA` display text for unavailable values while preserving JSON `null` in the machine-readable data. Add links from each row to the case's `summary.json`, figures, PyMOL session, and raw tool outputs when those files exist.
-
-Also write the same row set to `per_case_metrics.csv` so the data sheet is downloadable and usable in a spreadsheet.
-
-Each row must also link to case-level 2D maps when they exist:
-
-```text
-distance_map_png,distance_map_svg,contact_map_png,contact_map_svg,
-distance_maps_npz,contact_maps_npz
-```
-
 #### E. 2D structure-map gallery
 
 The HTML report must include a per-case gallery or expandable artifact panel for:
 
 - predicted-vs-reference distance-map comparison;
 - predicted-vs-reference binary contact-map comparison;
-- PyMOL 3D visualization.
+- PyMOL prediction-only visualization;
+- PyMOL reference-only visualization;
+- PyMOL aligned-overlay visualization.
 
 The gallery must state the representative atom policy, contact cutoff, long-range sequence-separation threshold, and whether maps are Cα-only or all-atom-derived. For large benchmarks, lazy-load images or provide a case selector, but keep direct relative links to all image files.
 
@@ -262,6 +180,8 @@ The LLM-generated report builder must include tests for:
 - template coverage missingness handled separately from structure accuracy;
 - distance-map files and figures using the correct mapped residue order;
 - binary contact-map TP/FP/FN visualization using the configured cutoff;
+- GDT-TS displayed and aggregated alongside lDDT and TM-score;
+- three distinct PyMOL figure links present for every case with successful visualization;
 - correct separation and aggregation of Cα RMSD, backbone RMSD, and full-atom RMSD;
 - Cα-only cases having `rmsd_ca` but null `rmsd_backbone` and `rmsd_all_atom` with explicit reasons;
 - full-atom RMSD using matched heavy atoms and reporting its atom-pair denominator;
